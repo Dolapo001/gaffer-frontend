@@ -23,6 +23,23 @@ export function playerShortName(p?: PlayerNameParts | null, fallback = 'Player')
   return clean(p.displayName) || clean(p.lastName) || clean(p.firstName) || clean(p.name) || clean(p.fullName) || fallback
 }
 
+/**
+ * The ids of players who share the name they are shown by (nickname, otherwise first and last name) with another
+ * player in the list. Same-named players look identical in a picker, so a screen can mark them.
+ */
+export function sharedNames(players: (PlayerNameParts & { _id?: string | null })[]): Set<string> {
+  const byName = new Map<string, string[]>()
+  for (const p of players) {
+    if (!p?._id) continue
+    const key = playerShortName(p, '').toLowerCase()
+    if (!key) continue
+    byName.set(key, [...(byName.get(key) ?? []), String(p._id)])
+  }
+  const shared = new Set<string>()
+  byName.forEach((ids) => { if (ids.length > 1) ids.forEach((id) => shared.add(id)) })
+  return shared
+}
+
 /** For organiser and coach screens where the wrong person must not be picked: "Pogba (Ade Johnson)" when the nickname differs from the real name. */
 export function playerBothNames(p?: PlayerNameParts | null, fallback = 'Player'): string {
   if (!p) return fallback

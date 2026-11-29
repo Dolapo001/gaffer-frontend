@@ -25,7 +25,7 @@ import { PositionFilterBar, type PositionFilterValue } from '@/components/Positi
 import { CommentaryIcon } from '@/components/CommentaryIcon'
 import { calculatePlayerRating, eventsForPlayer } from '@/lib/ratingsEngine'
 import { getCompetition } from '@/lib/services/competition.service'
-import { playerBothNames, playerShortName } from '@/lib/playerName'
+import { playerBothNames, playerShortName, sharedNames } from '@/lib/playerName'
 import { ZONES, ZONE_LABEL, parseFormation, formationString, slotLayout, zoneOfSlot, moveSlot, growZone, shrinkZone, applyFormation, suggestedFormations, type Zone } from '@/lib/lineupFormation'
 
 const POSITION_NORMALIZE: Record<string, PositionFilterValue> = {
@@ -1460,6 +1460,9 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
 
                         const isSubIn = flowStep === 'subIn'
                         const roster = isSubIn ? getBench(targetTeam) : getOnPitch(targetTeam)
+                        // Two players on this team with the same name (often the same person added twice, once by
+                        // hand and once through the sign-up link) look identical here; mark them so the right one is picked
+                        const sameName = sharedNames(targetTeam === 'home' ? flattenedHomeSquad : flattenedAwaySquad)
 
                         return (
                           <div className="flex flex-col items-end gap-3 w-full max-h-[80vh] overflow-y-auto no-scrollbar pb-10 pr-1">
@@ -1530,8 +1533,17 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                                 }}
                                 className="flex items-center justify-between w-full max-w-[240px] px-4 py-2.5 bg-[#4A4646] rounded-[14px] border border-white/5 text-white"
                               >
-                                <span className="font-inter font-bold text-[13px] uppercase">{playerBothNames(player)}</span>
-                                <span className="text-[10px] font-bold text-white/40 uppercase pl-3">{player.position || 'PLR'}</span>
+                                <span className="min-w-0 text-left">
+                                  <span className="block font-inter font-bold text-[13px] uppercase break-words">{playerBothNames(player)}</span>
+                                  {sameName.has(String(player._id)) && (
+                                    <span className="block text-[10px] font-bold uppercase text-yellow-300">
+                                      Same name as another player · check the full name
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="text-[10px] font-bold text-white/40 uppercase pl-3 shrink-0">
+                                  {player.jerseyNumber != null && player.jerseyNumber !== '' ? `#${player.jerseyNumber} · ` : ''}{player.position || 'PLR'}
+                                </span>
                               </motion.button>
                             ))}
                           </div>
