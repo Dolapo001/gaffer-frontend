@@ -35,7 +35,9 @@ export function sharedNames(players: (PlayerNameParts & { _id?: string | null })
     if (!key) continue
     byName.set(key, [...(byName.get(key) ?? []), String(p._id)])
   }
-  return new Set([...byName.values()].filter((ids) => ids.length > 1).flat())
+  const shared = new Set<string>()
+  byName.forEach((ids) => { if (ids.length > 1) ids.forEach((id) => shared.add(id)) })
+  return shared
 }
 
 /** For organiser and coach screens where the wrong person must not be picked: "Pogba (Ade Johnson)" when the nickname differs from the real name. */
