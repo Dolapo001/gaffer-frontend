@@ -311,7 +311,7 @@ export function BasketballConsole({ fixtureId }: { fixtureId: string }) {
               <button aria-label="Raise by 0.1" onClick={() => setRating({ ...rating, value: Math.min(10, Math.round((rating.value + 0.1) * 10) / 10) })} className="h-11 w-11 rounded-full bg-white/10 text-sm font-bold">+.1</button>
               <button aria-label="Raise by 0.5" onClick={() => setRating({ ...rating, value: Math.min(10, Math.round((rating.value + 0.5) * 10) / 10) })} className="h-11 w-11 rounded-full bg-white/10 text-sm font-bold">+.5</button>
             </div>
-            <p className="text-center text-xs text-white/50">Fans see this rating. "Automatic" goes back to the one worked out from the box score.</p>
+            <p className="text-center text-xs text-white/50">Fans see this rating. &ldquo;Automatic&rdquo; goes back to the one worked out from the box score.</p>
             <div className="flex gap-2">
               <button disabled={busy} onClick={() => { const r = rating; setRating(null); run(async () => { await setBenchRating(fixtureId, r.teamId, r.player.playerId, null); return getBasketballState(fixtureId) }, 'Back to the automatic rating') }} className={`${BTN} flex-1 bg-white/10`}>Automatic</button>
               <button disabled={busy} onClick={() => { const r = rating; setRating(null); run(async () => { await setBenchRating(fixtureId, r.teamId, r.player.playerId, r.value); return getBasketballState(fixtureId) }, 'Rating saved') }} className={`${BTN} flex-1 bg-[#FF5C00] text-white`}>Save rating</button>
