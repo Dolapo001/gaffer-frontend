@@ -39,7 +39,8 @@ export function BasketballMatchView({ matchId, fixture, onBack }: { matchId: str
 
   if (!s) return <div className="min-h-screen bg-[#10111d]"><div className="m-4 h-48 animate-pulse rounded-2xl bg-white/5" /></div>
   const remaining = liveRemaining(s, receivedAt.current)
-  const status = s.status === 'live' ? (s.clock.periodOver ? `End of ${s.clock.label}` : `${s.clock.label} · ${fmtClock(remaining)}`) : s.status === 'completed' ? 'Final' : fixture.kickoffAt ? new Date(fixture.kickoffAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not started'
+  const forfeitTeam = s.forfeit ? (s.forfeit.teamId === s.home._id ? s.home : s.away) : null
+  const status = s.status === 'live' ? (s.clock.periodOver ? `End of ${s.clock.label}` : `${s.clock.label} · ${fmtClock(remaining)}`) : s.status === 'completed' ? (forfeitTeam ? `Final · ${forfeitTeam.shortName || forfeitTeam.name} forfeited` : 'Final') : fixture.kickoffAt ? new Date(fixture.kickoffAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not started'
   const all = [...s.home.players.map((p) => ({ ...p, team: s.home })), ...s.away.players.map((p) => ({ ...p, team: s.away }))]
   const leader = (side: 'home' | 'away', k: keyof BBLine) => [...s[side].players].sort((a, b) => (b[k] as number) - (a[k] as number))[0]
   const topRated = all.filter((p) => p.rating != null).sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).slice(0, 3)
@@ -64,7 +65,7 @@ export function BasketballMatchView({ matchId, fixture, onBack }: { matchId: str
             <span className="max-w-full truncate text-center text-[14px] font-semibold">{s.away.name}</span>
           </div>
         </div>
-        {started && (
+        {started && !forfeitTeam && (
           <table className="mx-auto mt-4 text-[13px] tabular-nums" aria-label="Score by quarter">
             <thead><tr className="text-white/45">{['', ...periods.map((p) => p.label), 'T'].map((h, i) => <th key={i} className="px-2.5 py-1 font-semibold">{h}</th>)}</tr></thead>
             <tbody>
@@ -93,7 +94,12 @@ export function BasketballMatchView({ matchId, fixture, onBack }: { matchId: str
       <div className="flex flex-col gap-3 px-3 pt-4">
         {tab === 'details' && (
           <>
-            {started && (
+            {forfeitTeam && (
+              <section className="rounded-2xl bg-[#1B1D25] p-4 text-center text-[14px] text-white/80" aria-label="Forfeit">
+                {forfeitTeam.name} didn&apos;t turn up. {(forfeitTeam._id === s.home._id ? s.away : s.home).name} win 20-0 by forfeit.
+              </section>
+            )}
+            {started && !forfeitTeam && (
               <section className="rounded-2xl bg-[#1B1D25] p-4" aria-label="Top performers">
                 <h3 className="mb-3 text-center text-[16px] font-semibold">Top performers</h3>
                 {(['pts', 'reb', 'ast'] as const).map((k) => {

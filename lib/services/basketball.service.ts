@@ -37,6 +37,8 @@ export interface BBState {
   fixtureId: string
   competition: { _id: string; name: string }
   status: string
+  /** The team that didn't turn up, when the game was forfeited */
+  forfeit: { teamId: string } | null
   settings: { quarterMinutes: number; overtimeMinutes: number; foulLimit: number; bonusFouls: number }
   clock: { period: number; label: string; running: boolean; remainingMs: number; periodOver: boolean; periodMs: number }
   serverNow: number
@@ -107,3 +109,6 @@ export const getBasketballLeaders = (competitionId: string) =>
 // GET /basketball/players/:id — public: the player's games and season numbers
 export const getBasketballPlayer = (playerId: string) =>
   api.get<{ games: BBGameLine[]; season: BBSeason }>(`/basketball/players/${playerId}`, { public: true })
+
+// POST /basketball/fixtures/:id/forfeit — a team didn't turn up: the other team wins 20-0, the absent team gets 0 points
+export const basketballForfeit = (fixtureId: string, teamId: string) => api.post<BBState>(`/basketball/fixtures/${fixtureId}/forfeit`, { teamId })

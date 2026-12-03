@@ -5,12 +5,14 @@ import { useRouter } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, Pause, Play, Undo2, RotateCcw } from 'lucide-react'
 import {
-  basketballAction, basketballClock, basketballEndGame, basketballEndPeriod, basketballNextPeriod, basketballUndo,
+  basketballAction, basketballClock, basketballForfeit, basketballEndGame, basketballEndPeriod, basketballNextPeriod, basketballUndo,
   fmtClock, getBasketballState, liveRemaining, startBasketballGame, type BBAction, type BBLine, type BBState,
 } from '@/lib/services/basketball.service'
 import { listLineups, saveLineup } from '@/lib/services/fixture.service'
 import { listPlayers } from '@/lib/services/team.service'
 import { useToast } from '@/store/toastStore'
+import { useUIStore } from '@/store/uiStore'
+import { setBenchRating } from '@/lib/services/fixture.service'
 import { getErrorMessage } from '@/lib/api'
 import { TeamBadge } from '@/components/ui/TeamBadge'
 import { BoxScoreTable } from './BoxScoreTable'
@@ -86,6 +88,11 @@ export function BasketballConsole({ fixtureId }: { fixtureId: string }) {
   const [player, setPlayer] = useState<BBLine | null>(null)
   const [assistFor, setAssistFor] = useState<{ teamId: string; scorerId: string } | null>(null)
   const [subOut, setSubOut] = useState<BBLine | null>(null)
+  const [forfeitSide, setForfeitSide] = useState<Side | null>(null)
+  const [rating, setRating] = useState<{ player: BBLine; teamId: string; value: number } | null>(null)
+  // The console is full screen: the bottom menu would cover the action buttons
+  const { hideNavbar, showNavbar } = useUIStore()
+  useEffect(() => { hideNavbar(); return () => showNavbar() }, [hideNavbar, showNavbar])
   const [busy, setBusy] = useState(false)
   const [, tick] = useState(0)
   const receivedAt = useRef(Date.now())
@@ -120,12 +127,12 @@ export function BasketballConsole({ fixtureId }: { fixtureId: string }) {
   }
 
   return (
-    <div className="min-h-screen bg-[#181928] pb-28 text-white">
+    <div className="mx-auto min-h-screen max-w-xl bg-[#181928] pb-16 text-white">
       <header className="sticky top-0 z-20 border-b border-white/5 bg-[#181928]/95 px-4 pb-3 pt-[max(env(safe-area-inset-top),12px)] backdrop-blur">
         <div className="flex items-center gap-2">
           <button onClick={() => router.back()} aria-label="Back" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/5"><ChevronLeft size={18} /></button>
           <span className="flex-1 truncate text-xs font-bold uppercase tracking-widest text-white/40">{state.competition.name}</span>
-          <span className={`text-xs font-bold ${live ? 'text-red-400' : 'text-white/50'}`}>{live ? 'LIVE' : ended ? 'FINAL' : 'NOT STARTED'}</span>
+          <span className={`text-xs font-bold ${live ? 'text-red-400' : 'text-white/50'}`}>{live ? 'LIVE' : ended ? (state.forfeit ? 'FINAL · FORFEIT' : 'FINAL') : 'NOT STARTED'}</span>
         </div>
         <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           {(['home', 'away'] as const).map((s, i) => (
@@ -178,6 +185,15 @@ export function BasketballConsole({ fixtureId }: { fixtureId: string }) {
             <button disabled={busy || !state.lineupsReady} onClick={() => run(() => startBasketballGame(fixtureId), 'Tip-off!')} className={`${BTN} w-full bg-green-500 text-black`}>
               {state.lineupsReady ? 'Start the game (tip-off)' : 'Save both lineups (5 starters each) to start'}
             </button>
+            <section className="space-y-2 rounded-2xl border border-white/5 bg-white/5 p-4" aria-label="Forfeit">
+              <p className="text-sm font-bold text-white">A team didn&apos;t turn up?</p>
+              <p className="text-xs text-white/50">The other team wins 20-0 and the absent team gets 0 points in the table.</p>
+              <div className="grid grid-cols-2 gap-2">
+                {(['home', 'away'] as const).map((s) => (
+                  <button key={s} disabled={busy} onClick={() => setForfeitSide(s)} className={`${BTN} bg-white/10 text-white`}>{state[s].shortName || state[s].name} absent</button>
+                ))}
+              </div>
+            </section>
           </>
         )}
 
@@ -204,6 +220,7 @@ export function BasketballConsole({ fixtureId }: { fixtureId: string }) {
                     <span className="mt-1 flex gap-3 text-[11px] text-white/60">
                       <span>{p.pts} pts</span><span>{p.reb} reb</span><span>{p.ast} ast</span>
                       <span className={p.pf >= state.settings.foulLimit - 1 ? 'font-bold text-red-400' : ''}>{p.pf} PF</span>
+                      {p.rating != null && <span className="ml-auto font-bold tabular-nums text-white/80">{p.rating.toFixed(1)}</span>}
                     </span>
                   </button>
                 ))}
@@ -234,9 +251,24 @@ export function BasketballConsole({ fixtureId }: { fixtureId: string }) {
         )}
       </main>
 
+      {/* Forfeit: confirm before ending the game */}
+      {forfeitSide && (
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-6" role="dialog" aria-modal="true" aria-label="Confirm forfeit">
+          <div className="absolute inset-0 bg-black/70" onClick={() => setForfeitSide(null)} />
+          <div className="relative w-full max-w-sm space-y-4 rounded-3xl bg-[#1C1F2D] p-6">
+            <h3 className="text-lg font-bold">{state[forfeitSide].name} didn&apos;t turn up?</h3>
+            <p className="text-sm text-white/70">{state[forfeitSide === 'home' ? 'away' : 'home'].name} win 20-0. {state[forfeitSide].name} get 0 points in the table. The game ends.</p>
+            <div className="flex gap-2">
+              <button onClick={() => setForfeitSide(null)} className={`${BTN} flex-1 bg-white/10`}>Cancel</button>
+              <button disabled={busy} onClick={() => { const s = forfeitSide; setForfeitSide(null); run(() => basketballForfeit(fixtureId, state[s]._id), 'Forfeit recorded') }} className={`${BTN} flex-1 bg-red-500 text-white`}>Confirm forfeit</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Actions for the tapped player */}
       {player && (
-        <div className="fixed inset-0 z-50 flex items-end" role="dialog" aria-modal="true" aria-label={`${player.name} actions`}>
+        <div className="fixed inset-0 z-[300] mx-auto flex max-w-xl items-end" role="dialog" aria-modal="true" aria-label={`${player.name} actions`}>
           <div className="absolute inset-0 bg-black/70" onClick={() => setPlayer(null)} />
           <div className="relative w-full space-y-2 rounded-t-3xl bg-[#1C1F2D] p-4 pb-8">
             <p className="text-center text-sm font-bold">{player.jerseyNumber ?? ''} {player.name} · {player.pts} pts · {player.pf} fouls</p>
@@ -257,14 +289,40 @@ export function BasketballConsole({ fixtureId }: { fixtureId: string }) {
               <button onClick={() => tap('foul', { kind: 'technical' })} className={`${BTN} bg-red-500/30`}>Technical</button>
               <button onClick={() => { setSubOut(player); setPlayer(null) }} className={`${BTN} bg-yellow-400/30`}>Sub off</button>
             </div>
+            <button onClick={() => { setRating({ player, teamId: team._id, value: player.rating ?? 6 }); setPlayer(null) }} className={`${BTN} flex w-full items-center justify-center gap-2 bg-white/10`}>
+              Rate {player.name}
+              {player.rating != null && <span className="rounded bg-black/30 px-1.5 py-0.5 text-xs tabular-nums">{player.rating.toFixed(1)}{player.ratingSet ? ' · set' : ''}</span>}
+            </button>
             <button onClick={() => setPlayer(null)} className="h-11 w-full text-sm text-white/50">Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {/* Rate a player: the rating is worked out from the box score; the organiser can set their own */}
+      {rating && (
+        <div className="fixed inset-0 z-[300] mx-auto flex max-w-xl items-end" role="dialog" aria-modal="true" aria-label={`Rate ${rating.player.name}`}>
+          <div className="absolute inset-0 bg-black/70" onClick={() => setRating(null)} />
+          <div className="relative w-full space-y-4 rounded-t-3xl bg-[#1C1F2D] p-5 pb-8">
+            <p className="text-center text-sm font-bold">Rate {rating.player.name}</p>
+            <div className="flex items-center justify-center gap-3">
+              <button aria-label="Lower by 0.5" onClick={() => setRating({ ...rating, value: Math.max(3, Math.round((rating.value - 0.5) * 10) / 10) })} className="h-11 w-11 rounded-full bg-white/10 text-sm font-bold">−.5</button>
+              <button aria-label="Lower by 0.1" onClick={() => setRating({ ...rating, value: Math.max(3, Math.round((rating.value - 0.1) * 10) / 10) })} className="h-11 w-11 rounded-full bg-white/10 text-sm font-bold">−.1</button>
+              <span className={`min-w-[72px] rounded-lg px-3 py-2 text-center text-2xl font-black tabular-nums ${rating.value >= 7 ? 'bg-[#16A34A]' : rating.value >= 6 ? 'bg-[#EAB308] text-black' : 'bg-[#DC2626]'}`}>{rating.value.toFixed(1)}</span>
+              <button aria-label="Raise by 0.1" onClick={() => setRating({ ...rating, value: Math.min(10, Math.round((rating.value + 0.1) * 10) / 10) })} className="h-11 w-11 rounded-full bg-white/10 text-sm font-bold">+.1</button>
+              <button aria-label="Raise by 0.5" onClick={() => setRating({ ...rating, value: Math.min(10, Math.round((rating.value + 0.5) * 10) / 10) })} className="h-11 w-11 rounded-full bg-white/10 text-sm font-bold">+.5</button>
+            </div>
+            <p className="text-center text-xs text-white/50">Fans see this rating. "Automatic" goes back to the one worked out from the box score.</p>
+            <div className="flex gap-2">
+              <button disabled={busy} onClick={() => { const r = rating; setRating(null); run(async () => { await setBenchRating(fixtureId, r.teamId, r.player.playerId, null); return getBasketballState(fixtureId) }, 'Back to the automatic rating') }} className={`${BTN} flex-1 bg-white/10`}>Automatic</button>
+              <button disabled={busy} onClick={() => { const r = rating; setRating(null); run(async () => { await setBenchRating(fixtureId, r.teamId, r.player.playerId, r.value); return getBasketballState(fixtureId) }, 'Rating saved') }} className={`${BTN} flex-1 bg-[#FF5C00] text-white`}>Save rating</button>
+            </div>
           </div>
         </div>
       )}
 
       {/* Who assisted the basket? */}
       {assistFor && (
-        <div className="fixed inset-0 z-50 flex items-end" role="dialog" aria-modal="true" aria-label="Assist">
+        <div className="fixed inset-0 z-[300] mx-auto flex max-w-xl items-end" role="dialog" aria-modal="true" aria-label="Assist">
           <div className="absolute inset-0 bg-black/70" onClick={() => setAssistFor(null)} />
           <div className="relative w-full space-y-2 rounded-t-3xl bg-[#1C1F2D] p-4 pb-8">
             <p className="text-center text-sm font-bold">Assisted by?</p>
@@ -280,7 +338,7 @@ export function BasketballConsole({ fixtureId }: { fixtureId: string }) {
 
       {/* Substitution: who comes on? */}
       {subOut && (
-        <div className="fixed inset-0 z-50 flex items-end" role="dialog" aria-modal="true" aria-label="Substitution">
+        <div className="fixed inset-0 z-[300] mx-auto flex max-w-xl items-end" role="dialog" aria-modal="true" aria-label="Substitution">
           <div className="absolute inset-0 bg-black/70" onClick={() => setSubOut(null)} />
           <div className="relative w-full space-y-2 rounded-t-3xl bg-[#1C1F2D] p-4 pb-8">
             <p className="text-center text-sm font-bold">{subOut.name} off. Who comes on?</p>
