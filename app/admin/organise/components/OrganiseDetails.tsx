@@ -21,6 +21,9 @@ import { duplicateNumbers } from '@/components/match/LineupEditor'
 
 const slugify = (text: string) => text.toLowerCase().trim().replace(/ /g, '-').replace(/[^\w-]+/g, '')
 
+/** Basketball positions (a team's sport decides which list the organiser sees) */
+const BASKETBALL_POSITIONS: [string, string][] = [['PG', 'Point guard'], ['SG', 'Shooting guard'], ['SF', 'Small forward'], ['PF', 'Power forward'], ['C', 'Center']]
+
 interface Props {
   selectedTeam: Team | null
   selectedTeamDetail?: BackendTeam | null
@@ -147,7 +150,10 @@ export function OrganiseDetails({
   const [tempPrice, setTempPrice] = useState('')
   const [showRecruitment, setShowRecruitment] = useState(false)
   const [isAddingPlayer, setIsAddingPlayer] = useState(false)
+  const isBasketballTeam = String((selectedTeamDetail as any)?.sport || (selectedTeam as any)?.sport || '').toLowerCase() === 'basketball'
   const [newPlayer, setNewPlayer] = useState({ firstName: '', lastName: '', position: 'FWD', role: 'player', jerseyNumber: '' })
+  // A basketball team starts the form on a basketball position
+  useEffect(() => { if (isBasketballTeam) setNewPlayer((p) => (['GK', 'DEF', 'MID', 'FWD'].includes(p.position) ? { ...p, position: 'PG' } : p)) }, [isBasketballTeam])
 
   // ── Photo state for "Add Player" modal ──────────────────────────────────────
   const [newPlayerPhoto, setNewPlayerPhoto] = useState<File | null>(null)
@@ -836,10 +842,16 @@ export function OrganiseDetails({
                           onChange={e => setEditForm(f => ({ ...f, position: e.target.value }))}
                           className="w-full bg-[#11121C] border border-white/5 rounded-2xl py-3 px-4 text-[11px] font-black uppercase text-white outline-none focus:border-gaffer-orange/30 cursor-pointer"
                         >
-                          <option value="GK">GK</option>
-                          <option value="DEF">DEF</option>
-                          <option value="MID">MID</option>
-                          <option value="FWD">FWD</option>
+                          {isBasketballTeam ? (
+                            BASKETBALL_POSITIONS.map(([v]) => <option key={v} value={v}>{v}</option>)
+                          ) : (
+                            <>
+                              <option value="GK">GK</option>
+                              <option value="DEF">DEF</option>
+                              <option value="MID">MID</option>
+                              <option value="FWD">FWD</option>
+                            </>
+                          )}
                         </select>
                       </div>
                       <div className="flex-1 space-y-2">
@@ -1027,12 +1039,18 @@ export function OrganiseDetails({
                             onChange={e => setNewPlayer({...newPlayer, position: e.target.value})}
                             className="w-full bg-[#11121C] border border-white/5 rounded-2xl py-3 px-4 text-[11px] font-black uppercase text-white outline-none focus:border-gaffer-orange/30 cursor-pointer"
                           >
-                            <option value="GK">Goalkeeper</option>
-                            <option value="DEF">Defender</option>
-                            <option value="MID">Midfielder</option>
-                            <option value="FWD">Forward</option>
-                            <option value="DEF">Center-Back</option>
-                            <option value="DEF">Full-Back</option>
+                            {isBasketballTeam ? (
+                              BASKETBALL_POSITIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)
+                            ) : (
+                              <>
+                                <option value="GK">Goalkeeper</option>
+                                <option value="DEF">Defender</option>
+                                <option value="MID">Midfielder</option>
+                                <option value="FWD">Forward</option>
+                                <option value="DEF">Center-Back</option>
+                                <option value="DEF">Full-Back</option>
+                              </>
+                            )}
                           </select>
                         </div>
                         <div className="space-y-2">

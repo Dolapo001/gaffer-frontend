@@ -26,6 +26,7 @@ import { type TeamLineupData, type LineupPlayer } from '@/components/match/Match
 import { LineupBoard } from '@/components/match/LineupBoard'
 import { MatchHeader } from '@/components/match/MatchHeader'
 import { MatchDetailsTab } from '@/components/match/MatchDetailsTab'
+import { BasketballMatchView } from '@/components/basketball/BasketballMatchView'
 import { MatchStatsTab } from '@/components/match/MatchStatsTab'
 import { StandingsTables } from '@/components/league/StandingsTables'
 
@@ -123,6 +124,10 @@ export default function MatchCenterPage() {
 
   if (isLoading) return <LoadingSpinner />
   if (!fixture) return <NotFound router={router} />
+  // Basketball games have their own page: quarters, the game clock and the box score
+  if (String((fixture as any).competitionId?.sport || '').toLowerCase() === 'basketball') {
+    return <BasketballMatchView matchId={matchId} fixture={fixture} onBack={goBack} />
+  }
 
   const isCompleted = fixture.status === 'completed'
   const isLive = fixture.status === 'live'

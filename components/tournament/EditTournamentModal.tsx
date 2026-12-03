@@ -1,5 +1,6 @@
 'use client'
 
+import { BasketballSettingsFields, BASKETBALL_DEFAULTS, isBasketballSport, type BasketballSettings } from '@/components/tournament/BasketballSettingsFields'
 import { PlayersPerSidePicker } from '@/components/tournament/PlayersPerSidePicker'
 import { CardRulesPicker, STANDARD_CARD_RULES, cardRulesPayload, type CardRules } from '@/components/tournament/CardRulesPicker'
 import { useState, useEffect } from 'react'
@@ -39,6 +40,7 @@ export function EditTournamentModal({ competition, onClose }: EditTournamentModa
     endDate: competition.endDate.split('T')[0],
     format: competition.format || 'round_robin',
     playersPerSide: competition.gameFormat?.playersPerSide ?? 11,
+    basketball: { ...BASKETBALL_DEFAULTS, ...((competition as any).basketball ?? {}) } as BasketballSettings,
     cardRules: {
       yellow: { ...STANDARD_CARD_RULES.yellow, ...(competition.gameFormat?.cardRules?.yellow ?? {}) },
       red: { ...STANDARD_CARD_RULES.red, ...(competition.gameFormat?.cardRules?.red ?? {}) },
@@ -76,7 +78,8 @@ export function EditTournamentModal({ competition, onClose }: EditTournamentModa
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    const { playersPerSide, cardRules, ...rest } = form
+    const { playersPerSide, cardRules, basketball, ...rest } = form
+    const isBasketball = isBasketballSport(form.sport)
     const cardsChanged = JSON.stringify(cardRulesPayload(cardRules)) !== JSON.stringify(cardRulesPayload({
       yellow: { ...STANDARD_CARD_RULES.yellow, ...(competition.gameFormat?.cardRules?.yellow ?? {}) },
       red: { ...STANDARD_CARD_RULES.red, ...(competition.gameFormat?.cardRules?.red ?? {}) },
@@ -86,7 +89,8 @@ export function EditTournamentModal({ competition, onClose }: EditTournamentModa
       ...rest,
       ...(picture !== (competition.bannerUrl || null) ? { bannerUrl: picture } : {}),
       // Only sent when changed: the server refuses a change once managers have built Fantasy teams
-      ...(sizeChanged || cardsChanged
+      ...(isBasketball ? { basketball } : {}),
+      ...(!isBasketball && (sizeChanged || cardsChanged)
         ? { gameFormat: { ...(sizeChanged ? { playersPerSide } : {}), ...(cardsChanged ? { cardRules: cardRulesPayload(cardRules) } : {}) } }
         : {}),
       startDate: new Date(form.startDate).toISOString(),
@@ -194,9 +198,14 @@ export function EditTournamentModal({ competition, onClose }: EditTournamentModa
             </div>
           </div>
 
-          <PlayersPerSidePicker value={form.playersPerSide} onChange={(n) => setForm({ ...form, playersPerSide: n })} />
-
-          <CardRulesPicker value={form.cardRules} onChange={(v) => setForm({ ...form, cardRules: v })} />
+          {isBasketballSport(form.sport) ? (
+            <BasketballSettingsFields value={form.basketball} onChange={(v) => setForm({ ...form, basketball: v })} />
+          ) : (
+            <>
+              <PlayersPerSidePicker value={form.playersPerSide} onChange={(n) => setForm({ ...form, playersPerSide: n })} />
+              <CardRulesPicker value={form.cardRules} onChange={(v) => setForm({ ...form, cardRules: v })} />
+            </>
+          )}
 
           {/* Format */}
           <div className="space-y-2">
