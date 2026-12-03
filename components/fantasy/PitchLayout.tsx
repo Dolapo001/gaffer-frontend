@@ -143,7 +143,18 @@ interface PitchLayoutProps {
   pointsByPlayerId?: Record<string, number | null>
   /** This gameweek's opponent per team _id (null = no fixture that round = TBC). Omit to fall back to "next fixture anywhere". */
   fixtureLabelByTeamId?: Record<string, string | null>
+  /** Places left empty in a saved squad (a player's position changed): shown in their row with an Add button */
+  emptyPlaces?: EmptyPlace[]
 }
+
+/** An empty place in a saved squad, with what to do when it is tapped. */
+export interface EmptyPlace {
+  key: string
+  position: 'GK' | 'DEF' | 'MID' | 'FWD'
+  onAdd: () => void
+}
+
+const ROW_OF: Record<EmptyPlace['position'], number> = { GK: 3, DEF: 2, MID: 1, FWD: 0 }
 
 export function PitchLayout({
   pitchPlayers,
@@ -156,6 +167,7 @@ export function PitchLayout({
   className,
   pointsByPlayerId,
   fixtureLabelByTeamId,
+  emptyPlaces = [],
 }: PitchLayoutProps) {
   // Define fixed slots for selection mode
   // Row 3: GK (2 slots)
@@ -189,10 +201,11 @@ export function PitchLayout({
         players: playersInRow,
         totalSlots: config?.count || 0,
         position: config?.position || '',
+        empty: emptyPlaces.filter((e) => ROW_OF[e.position] === row),
       }
     })
     // A row with nothing to show takes no space, so the others spread over the pitch
-    .filter((r) => (selectionMode ? r.totalSlots > 0 || r.players.length > 0 : r.players.length > 0))
+    .filter((r) => (selectionMode ? r.totalSlots > 0 || r.players.length > 0 : r.players.length > 0 || r.empty.length > 0))
 
   return (
     // A grid cell holding both a 4:5 spacer and the rows: the pitch keeps its shape, but grows when the rows
@@ -243,8 +256,8 @@ export function PitchLayout({
                 )
               })
             ) : (
-              // In normal mode, only show players
-              rowData.players.map((player) => (
+              // In normal mode, the players, then any place left empty by a position change
+              [...rowData.players.map((player) => (
                 <PitchPlayerCard
                   key={player.id}
                   playerName={player.shortName}
@@ -257,7 +270,9 @@ export function PitchLayout({
                   captaincy={player.isCaptain ? 'C' : player.isViceCaptain ? 'V' : null}
                   points={pointsByPlayerId?.[player.id] ?? null}
                 />
-              ))
+              )), ...rowData.empty.map((e) => (
+                <EmptySlotCard key={e.key} position={e.position} onClick={e.onAdd} />
+              ))]
             )}
           </div>
         ))}

@@ -65,7 +65,9 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
     startDate: new Date().toISOString().split('T')[0],
     endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     photo: '',
-    photoFile: null as File | null
+    photoFile: null as File | null,
+    // Record match statistics (shots, key passes, saves...): fine-tuned later in the tournament's settings
+    recordStats: false,
   })
 
   const [selectedFormat, setSelectedFormat] = useState('round_robin')
@@ -239,6 +241,9 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
       },
       bannerUrl: details.photo.startsWith('blob:') ? undefined : details.photo,
       stages, // Essential for publishing
+      ...(details.recordStats
+        ? { statsSettings: { enabled: true, recorded: ['shots_on_target', 'shots_off_target', 'key_passes', 'saves', 'corners', 'fouls'] } }
+        : {}),
       maxTeams: totalMaxTeams,
       rules: {
          winPoints: rules.winPoints,
@@ -557,6 +562,23 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                   </div>
                 </div>
               </div>
+
+              {/* Match statistics: asked up front, fine-tuned (and linked to Fantasy) in the tournament's settings */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={details.recordStats}
+                onClick={() => setDetails({ ...details, recordStats: !details.recordStats })}
+                className="mt-6 w-full flex items-center gap-4 bg-[#1E2032] border border-white/5 rounded-2xl px-5 py-4 text-start"
+              >
+                <span className="flex-1 min-w-0">
+                  <span className="block text-white text-sm font-chakra font-bold">Record match statistics</span>
+                  <span className="block text-white/40 text-xs mt-0.5">Shots, key passes, saves, corners and fouls, counted during the match. You can change which ones, and whether they give Fantasy points, in the tournament settings.</span>
+                </span>
+                <span className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${details.recordStats ? 'bg-[#FF8904]' : 'bg-white/15'}`}>
+                  <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${details.recordStats ? 'left-6' : 'left-1'}`} />
+                </span>
+              </button>
 
               <div className="pt-8 text-center">
                 <button 

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, Suspense } from 'react'
+import { MatchFeed } from '@/components/league/MatchFeed'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -87,6 +88,12 @@ function LeaguePageContent() {
   const { addToast } = useToastStore()
 
   const initialCode = searchParams.get('code') || ''
+  // Matches first (scores in one tap); a join link opens on the leagues list
+  const [view, setViewState] = useState<'matches' | 'leagues'>(searchParams.get('view') === 'leagues' || initialCode ? 'leagues' : 'matches')
+  const setView = (v: 'matches' | 'leagues') => {
+    setViewState(v)
+    router.replace(v === 'leagues' ? '/app/league?view=leagues' : '/app/league', { scroll: false })
+  }
   const [searchQuery, setSearchQuery] = useState('')
   const [isJoinModalOpen, setIsJoinModalOpen] = useState(!!initialCode)
   const [joinCode, setJoinCode] = useState(initialCode)
@@ -225,8 +232,28 @@ function LeaguePageContent() {
 
   return (
     <div className="min-h-screen bg-[#181928] pb-24">
+      {/* Matches (every league's games by day) or the list of leagues */}
+      <div className="px-3 pt-12 pb-3">
+        <div className="grid grid-cols-2 rounded-full bg-[#1e1f30] p-1" role="tablist" aria-label="League view">
+          {(['matches', 'leagues'] as const).map((v) => (
+            <button
+              key={v}
+              role="tab"
+              aria-selected={view === v}
+              onClick={() => setView(v)}
+              className={`h-10 rounded-full font-body text-[14px] font-semibold uppercase tracking-wide ${view === v ? 'bg-white text-black' : 'text-white'}`}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {view === 'matches' && <MatchFeed />}
+
+      {view === 'leagues' && (<>
       {/* Search bar */}
-      <div className="px-4 pt-12 pb-3">
+      <div className="px-4 pb-3">
         <div className="flex items-center gap-3 bg-[#1e1f30] rounded-2xl px-4 h-12">
           <Search size={18} className="text-gaffer-subtle flex-shrink-0" />
           <input
@@ -381,6 +408,7 @@ function LeaguePageContent() {
           </div>
         )}
       </div>
+      </>)}
 
       <AnimatePresence>
         {isJoinModalOpen && (

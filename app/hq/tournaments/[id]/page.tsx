@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getCompetition, updateCompetition, listCompetitionTeams } from '@/lib/services/competition.service'
 import { listFixtures, updateFixture, createFixture, penaltiesSuffix, type Decider, type Fixture } from '@/lib/services/fixture.service'
 import { FantasyAdminPanel } from '@/components/admin/FantasyAdminPanel'
+import { MatchStatsSettingsCard } from '@/components/admin/MatchStatsSettingsCard'
 import { KnockoutBuilderCard } from '@/components/admin/KnockoutBuilderCard'
 import { DeciderToggles } from '@/components/admin/DeciderToggles'
 import { listPlayers, updatePlayer, removePlayer, updateTeam } from '@/lib/services/team.service'
@@ -321,6 +322,7 @@ export default function HqTournamentPage() {
       {tab === 'fantasy' && (
         <div className="space-y-2">
           <p className="text-sm font-body text-gaffer-muted">Prices, how many players you can pick from one team in each round, scoring and transfers. Set the rules for each round here, for example 3 players per team up to the semi-finals and 5 after.</p>
+          <MatchStatsSettingsCard competitionId={params.id} />
           <FantasyAdminPanel competitionId={params.id} />
         </div>
       )}

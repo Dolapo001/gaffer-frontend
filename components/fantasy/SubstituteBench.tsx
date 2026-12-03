@@ -2,6 +2,8 @@
 
 import { type FantasySquadPlayer, getJerseyUrl } from '@/lib/fantasyMockData'
 import { PitchPlayerCard, type JerseyProps } from './PitchPlayerCard'
+import { EmptySlotCard } from './EmptySlotCard'
+import type { EmptyPlace } from './PitchLayout'
 import { normalizeJerseyConfig } from '@/components/jersey/jerseyUtils'
 import { fixtureLabel as nextFixtureLabel } from '@/lib/playerDisplay'
 
@@ -37,6 +39,8 @@ interface SubstituteBenchProps {
   compact?: boolean
   fixtureLabelByTeamId?: Record<string, string | null>
   pointsByPlayerId?: Record<string, number | null>
+  /** Bench places left empty by a position change, with an Add button */
+  emptyPlaces?: EmptyPlace[]
 }
 
 export function SubstituteBench({
@@ -48,6 +52,7 @@ export function SubstituteBench({
   compact = false,
   fixtureLabelByTeamId,
   pointsByPlayerId,
+  emptyPlaces = [],
 }: SubstituteBenchProps) {
   const pOut = substitutingOutId
     ? players.find((p) => p.id === substitutingOutId)
@@ -121,6 +126,12 @@ export function SubstituteBench({
             </div>
           )
         })}
+        {emptyPlaces.map((e) => (
+          <div key={e.key} className="flex flex-col items-center gap-1">
+            <span className="text-white/35 font-bold uppercase" style={{ fontSize: 9, letterSpacing: '0.04em' }}>&nbsp;</span>
+            <EmptySlotCard position={e.position} onClick={e.onAdd} />
+          </div>
+        ))}
       </div>
     </div>
   )
