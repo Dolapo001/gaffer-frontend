@@ -107,6 +107,7 @@ export function StandingsTables({ leagueId, onlyTeamIds, showFollow = true, bask
   // styling only) — never prepend "GROUP " ourselves, since admin-assigned
   // names may already read as "GROUP A" verbatim rather than a bare letter.
   const only = new Set((onlyTeamIds ?? []).map(String))
+  const orderOf = new Map((standingsData?.standings ?? []).map((s, i) => [String(s.teamId?._id), i]))
   const processedGroups = Object.entries(groupsMap)
     // In a match: only the group (or table) the two teams are in
     .filter(([, teams]) => !only.size || teams.some((t: any) => only.has(String(t.teamId))))
@@ -114,7 +115,8 @@ export function StandingsTables({ leagueId, onlyTeamIds, showFollow = true, bask
     .map(([groupName, teams]) => ({
       id: groupName,
       name: groupName === 'Ungrouped' ? 'Table' : groupName,
-      teams: [...teams].sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || a.name.localeCompare(b.name)),
+      // The server's order (it applies the tie-breaks, head-to-head for basketball); before any game, alphabetical
+      teams: [...teams].sort((a, b) => (orderOf.get(String(a.teamId)) ?? 999) - (orderOf.get(String(b.teamId)) ?? 999) || a.name.localeCompare(b.name)),
     }))
 
   if (isLoading) {
@@ -157,6 +159,7 @@ export function StandingsTables({ leagueId, onlyTeamIds, showFollow = true, bask
             <span className={`${cols} ${basketball ? '' : 'hidden min-[400px]:block'}`}>W</span>
             {!basketball && <span className={`${cols} hidden min-[400px]:block`}>D</span>}
             <span className={`${cols} ${basketball ? '' : 'hidden min-[400px]:block'}`}>L</span>
+            {basketball && <span className="w-[38px] shrink-0 text-center">PCT</span>}
             {basketball && <span className="w-[34px] shrink-0 text-center hidden min-[400px]:block">PF</span>}
             {basketball && <span className="w-[34px] shrink-0 text-center hidden min-[400px]:block">PA</span>}
             <span className="w-[30px] shrink-0 text-center">{basketball ? '+/-' : 'GD'}</span>
@@ -180,15 +183,20 @@ export function StandingsTables({ leagueId, onlyTeamIds, showFollow = true, bask
                     <TeamBadge name={team.name} logoUrl={team.logoUrl} size={22} />
                     <span className="truncate font-medium">{team.name}</span>
                     {team.live && (
-                      <span className="shrink-0 rounded bg-red-500 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white" title="Playing now">
-                        {team.live.score}
-                      </span>
+                      <>
+                        {/* Narrow phones: a red dot, so the team name keeps its room; wider: the live score */}
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-red-500 min-[430px]:hidden" title={`Playing now: ${team.live.score}`} aria-label={`Playing now, ${team.live.score}`} />
+                        <span className="hidden shrink-0 rounded bg-red-500 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white min-[430px]:inline" title="Playing now">
+                          {team.live.score}
+                        </span>
+                      </>
                     )}
                   </span>
                   <span className={`${cols} text-white/70`}>{team.p}</span>
                   <span className={`${cols} text-white/70 ${basketball ? '' : 'hidden min-[400px]:block'}`}>{team.w}</span>
                   {!basketball && <span className={`${cols} hidden text-white/70 min-[400px]:block`}>{team.d}</span>}
                   <span className={`${cols} text-white/70 ${basketball ? '' : 'hidden min-[400px]:block'}`}>{team.l}</span>
+                  {basketball && <span className="w-[38px] shrink-0 text-center tabular-nums text-white/70">{team.w + team.l ? (team.w / (team.w + team.l)).toFixed(3).replace(/^0/, '') : '–'}</span>}
                   {basketball && <span className="w-[34px] shrink-0 text-center tabular-nums text-white/70 hidden min-[400px]:block">{team.gf}</span>}
                   {basketball && <span className="w-[34px] shrink-0 text-center tabular-nums text-white/70 hidden min-[400px]:block">{team.ga}</span>}
                   <span className="w-[30px] shrink-0 text-center tabular-nums text-white/70">{team.gd > 0 ? `+${team.gd}` : team.gd}</span>
