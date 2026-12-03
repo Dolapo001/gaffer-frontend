@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { getBasketballPlayer } from '@/lib/services/basketball.service'
+import { BasketballPlayerOverview, BasketballGameLog } from '@/components/basketball/BasketballPlayer'
 import { useParams, useRouter } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, Armchair } from 'lucide-react'
@@ -205,6 +207,10 @@ export default function PlayerPage() {
 
   const profile = useQuery({ queryKey: ['player-profile', id], queryFn: () => getPlayerProfile(id), retry: false })
   const matches = useQuery({ queryKey: ['player-matches', id], queryFn: () => getPlayerMatches(id), enabled: !!profile.data })
+  // Basketball players: season averages and a game log instead of the football tabs
+  const bb = useQuery({ queryKey: ['bb-player', id], queryFn: () => getBasketballPlayer(id), enabled: !!profile.data, throwOnError: false })
+  const isBasketball = (bb.data?.games.length ?? 0) > 0 || String((profile.data as any)?.teams?.[0]?.sport || '').toLowerCase() === 'basketball'
+  const [bbTab, setBbTab] = useState<'Overview' | 'Games' | 'Tournaments'>('Overview')
 
   if (profile.isLoading) return <div className="min-h-screen bg-[#181928] p-5"><div className="h-40 rounded-3xl bg-white/5 animate-pulse" /></div>
   if (profile.isError || !profile.data) {
@@ -246,6 +252,24 @@ export default function PlayerPage() {
         </div>
       </header>
 
+      {isBasketball ? (
+        <>
+          <div role="tablist" aria-label="Player" className="grid grid-cols-3 border-b border-white/10 px-2">
+            {(['Overview', 'Games', 'Tournaments'] as const).map((t) => (
+              <button key={t} role="tab" aria-selected={bbTab === t} onClick={() => setBbTab(t)} className={`-mb-px h-12 min-w-0 border-b-2 px-1 font-body text-[14px] font-semibold ${bbTab === t ? 'border-orange-500 text-white' : 'border-transparent text-white/50'}`}>{t}</button>
+            ))}
+          </div>
+          <div className="px-5 pt-5">
+            {!bb.data ? <div className="h-40 animate-pulse rounded-2xl bg-white/5" /> : (
+              <>
+                {bbTab === 'Overview' && <BasketballPlayerOverview season={bb.data.season} games={bb.data.games} />}
+                {bbTab === 'Games' && <BasketballGameLog season={bb.data.season} games={bb.data.games} />}
+                {bbTab === 'Tournaments' && <Tournaments profile={p} />}
+              </>
+            )}
+          </div>
+        </>
+      ) : (<>
       <div role="tablist" aria-label="Player" className="grid grid-cols-4 border-b border-white/10 px-2">
         {TABS.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`-mb-px h-12 min-w-0 border-b-2 px-1 font-body text-[14px] font-semibold ${tab === t ? 'border-orange-500 text-white' : 'border-transparent text-white/50'}`}>{t}</button>
@@ -258,6 +282,7 @@ export default function PlayerPage() {
         {tab === 'Tournaments' && <Tournaments profile={p} />}
         {tab === 'Fantasy' && <Fantasy id={id} />}
       </div>
+      </>)}
     </div>
   )
 }

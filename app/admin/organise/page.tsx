@@ -400,7 +400,8 @@ export default function OrganizePage() {
         await createTeamMutation.mutateAsync({
           name: teamName,
           handle: teamName.toLowerCase().replace(/\s+/g, '-'),
-          sport: 'Football',
+          // A team added inside a tournament plays that tournament's sport (basketball teams get basketball positions)
+          sport: (competitions as any[] | undefined)?.find((c: any) => c._id === selectedCompetitionId)?.sport || 'Football',
           logoUrl,
           maxPlayers: parseInt(maxPlayers) || 11,
           jersey: jerseyConfig.home,

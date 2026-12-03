@@ -1,6 +1,7 @@
 'use client'
 
 import { PlayersPerSidePicker } from '@/components/tournament/PlayersPerSidePicker'
+import { BasketballSettingsFields, BASKETBALL_DEFAULTS, isBasketballSport, type BasketballSettings } from '@/components/tournament/BasketballSettingsFields'
 import { CardRulesPicker, STANDARD_CARD_RULES, cardRulesPayload, isStandardCards, type CardRules } from '@/components/tournament/CardRulesPicker'
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -68,7 +69,9 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
     photoFile: null as File | null,
     // Record match statistics (shots, key passes, saves...): fine-tuned later in the tournament's settings
     recordStats: false,
+    basketball: BASKETBALL_DEFAULTS as BasketballSettings,
   })
+  const isBasketball = isBasketballSport(details.sport)
 
   const [selectedFormat, setSelectedFormat] = useState('round_robin')
   const [pointSystem, setPointSystem] = useState('Standard')
@@ -235,20 +238,24 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
       startDate: new Date(details.startDate).toISOString(),
       endDate: new Date(details.endDate).toISOString(),
       format: selectedFormat,
-      gameFormat: {
-        playersPerSide: details.playersPerSide,
-        ...(isStandardCards(details.cardRules) ? {} : { cardRules: cardRulesPayload(details.cardRules) }),
-      },
+      gameFormat: isBasketball
+        ? { playersPerSide: 5 }
+        : {
+            playersPerSide: details.playersPerSide,
+            ...(isStandardCards(details.cardRules) ? {} : { cardRules: cardRulesPayload(details.cardRules) }),
+          },
+      ...(isBasketball ? { basketball: details.basketball } : {}),
       bannerUrl: details.photo.startsWith('blob:') ? undefined : details.photo,
       stages, // Essential for publishing
-      ...(details.recordStats
+      ...(details.recordStats && !isBasketball
         ? { statsSettings: { enabled: true, recorded: ['shots_on_target', 'shots_off_target', 'key_passes', 'saves', 'corners', 'fouls'] } }
         : {}),
       maxTeams: totalMaxTeams,
+      // Basketball: no draws; a win 2 points, a loss 1 (international rules)
       rules: {
-         winPoints: rules.winPoints,
-         drawPoints: rules.drawPoints,
-         lossPoints: rules.lossPoints,
+         winPoints: isBasketball ? 2 : rules.winPoints,
+         drawPoints: isBasketball ? 0 : rules.drawPoints,
+         lossPoints: isBasketball ? 1 : rules.lossPoints,
          perGoalPoints: rules.perGoalPoints,
          cleanSheetPoints: rules.cleanSheetPoints,
          structure: rules.structure
@@ -533,13 +540,19 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                   </div>
                 </div>
 
-                <div className="text-start">
-                  <PlayersPerSidePicker value={details.playersPerSide} onChange={(n) => setDetails({ ...details, playersPerSide: n })} />
-                </div>
+                {isBasketball ? (
+                  <BasketballSettingsFields value={details.basketball} onChange={(v) => setDetails({ ...details, basketball: v })} />
+                ) : (
+                  <>
+                    <div className="text-start">
+                      <PlayersPerSidePicker value={details.playersPerSide} onChange={(n) => setDetails({ ...details, playersPerSide: n })} />
+                    </div>
 
-                <div className="text-start">
-                  <CardRulesPicker value={details.cardRules} onChange={(v) => setDetails({ ...details, cardRules: v })} />
-                </div>
+                    <div className="text-start">
+                      <CardRulesPicker value={details.cardRules} onChange={(v) => setDetails({ ...details, cardRules: v })} />
+                    </div>
+                  </>
+                )}
 
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2 text-start">
@@ -564,7 +577,7 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
               </div>
 
               {/* Match statistics: asked up front, fine-tuned (and linked to Fantasy) in the tournament's settings */}
-              <button
+              {!isBasketball && <button
                 type="button"
                 role="switch"
                 aria-checked={details.recordStats}
@@ -578,7 +591,7 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                 <span className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${details.recordStats ? 'bg-[#FF8904]' : 'bg-white/15'}`}>
                   <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${details.recordStats ? 'left-6' : 'left-1'}`} />
                 </span>
-              </button>
+              </button>}
 
               <div className="pt-8 text-center">
                 <button 

@@ -5,7 +5,7 @@ import { TeamBadge } from '@/components/ui/TeamBadge'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bell, BellOff } from 'lucide-react'
 import { getStandings } from '@/lib/services/standings.service'
-import { listCompetitionTeams } from '@/lib/services/competition.service'
+import { getCompetition, listCompetitionTeams } from '@/lib/services/competition.service'
 import { followTeam, unfollowTeam, getPreferences } from '@/lib/services/notifications.service'
 import { useToastStore } from '@/store/toastStore'
 import { getErrorMessage } from '@/lib/api'
@@ -40,7 +40,7 @@ function TeamFollowButton({
  * rows are marked live in red. Used on the league's Standings page and in a match's Standings tab (`onlyTeamIds` keeps
  * only the group those teams are in, and highlights them).
  */
-export function StandingsTables({ leagueId, onlyTeamIds, showFollow = true }: { leagueId: string; onlyTeamIds?: string[]; showFollow?: boolean }) {
+export function StandingsTables({ leagueId, onlyTeamIds, showFollow = true, basketball: forceBasketball }: { leagueId: string; onlyTeamIds?: string[]; showFollow?: boolean; basketball?: boolean }) {
   const qc = useQueryClient()
   const toast = useToastStore()
   const [pendingTeamId, setPendingTeamId] = useState<string | null>(null)
@@ -51,6 +51,10 @@ export function StandingsTables({ leagueId, onlyTeamIds, showFollow = true }: { 
     // A live table moves with every goal
     refetchInterval: (q) => ((q.state.data as any)?.live ? 15_000 : 60_000),
   })
+
+  // Basketball tables: wins and losses, points for and against (no draws)
+  const { data: comp } = useQuery({ queryKey: ['competition', leagueId], queryFn: () => getCompetition(leagueId), enabled: forceBasketball == null, throwOnError: false, meta: { suppressGlobalError: true } })
+  const basketball = forceBasketball ?? String((comp as any)?.sport || '').toLowerCase() === 'basketball'
 
   const { data: compTeams } = useQuery({
     queryKey: ['competition-teams', leagueId],
@@ -87,7 +91,7 @@ export function StandingsTables({ leagueId, onlyTeamIds, showFollow = true }: { 
   const statsByTeamId = new Map(
     (standingsData?.standings ?? []).map((s) => [
       s.teamId?._id,
-      { p: s.played ?? 0, w: s.won ?? 0, d: s.drawn ?? 0, l: s.lost ?? 0, gf: s.goalsFor ?? 0, gd: s.goalDifference ?? 0, pts: s.points ?? 0, logoUrl: s.teamId?.logoUrl, live: (s as any).live ?? null },
+      { p: s.played ?? 0, w: s.won ?? 0, d: s.drawn ?? 0, l: s.lost ?? 0, gf: s.goalsFor ?? 0, ga: s.goalsAgainst ?? 0, gd: s.goalDifference ?? 0, pts: s.points ?? 0, logoUrl: s.teamId?.logoUrl, live: (s as any).live ?? null },
     ]),
   )
 
@@ -95,7 +99,7 @@ export function StandingsTables({ leagueId, onlyTeamIds, showFollow = true }: { 
   for (const t of compTeams ?? []) {
     const groupName = t.groupName || 'Ungrouped'
     if (!groupsMap[groupName]) groupsMap[groupName] = []
-    const stats = statsByTeamId.get(t.teamId) ?? { p: 0, w: 0, d: 0, l: 0, gf: 0, gd: 0, pts: 0, logoUrl: undefined, live: null }
+    const stats = statsByTeamId.get(t.teamId) ?? { p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, gd: 0, pts: 0, logoUrl: undefined, live: null }
     groupsMap[groupName].push({ teamId: t.teamId ?? t._id ?? '', name: t.name || 'Team', ...stats, logoUrl: stats.logoUrl || (t as any).logoUrl })
   }
 
@@ -150,10 +154,12 @@ export function StandingsTables({ leagueId, onlyTeamIds, showFollow = true }: { 
             <span className="w-5 shrink-0 text-center">#</span>
             <span className="min-w-0 flex-1 pl-1">Team</span>
             <span className={cols}>P</span>
-            <span className={`${cols} hidden min-[400px]:block`}>W</span>
-            <span className={`${cols} hidden min-[400px]:block`}>D</span>
-            <span className={`${cols} hidden min-[400px]:block`}>L</span>
-            <span className="w-[30px] shrink-0 text-center">GD</span>
+            <span className={`${cols} ${basketball ? '' : 'hidden min-[400px]:block'}`}>W</span>
+            {!basketball && <span className={`${cols} hidden min-[400px]:block`}>D</span>}
+            <span className={`${cols} ${basketball ? '' : 'hidden min-[400px]:block'}`}>L</span>
+            {basketball && <span className="w-[34px] shrink-0 text-center hidden min-[400px]:block">PF</span>}
+            {basketball && <span className="w-[34px] shrink-0 text-center hidden min-[400px]:block">PA</span>}
+            <span className="w-[30px] shrink-0 text-center">{basketball ? '+/-' : 'GD'}</span>
             <span className="w-[28px] shrink-0 text-center">Pts</span>
             {showFollow && <span className="w-7 shrink-0" aria-hidden />}
           </div>
@@ -180,9 +186,11 @@ export function StandingsTables({ leagueId, onlyTeamIds, showFollow = true }: { 
                     )}
                   </span>
                   <span className={`${cols} text-white/70`}>{team.p}</span>
-                  <span className={`${cols} hidden text-white/70 min-[400px]:block`}>{team.w}</span>
-                  <span className={`${cols} hidden text-white/70 min-[400px]:block`}>{team.d}</span>
-                  <span className={`${cols} hidden text-white/70 min-[400px]:block`}>{team.l}</span>
+                  <span className={`${cols} text-white/70 ${basketball ? '' : 'hidden min-[400px]:block'}`}>{team.w}</span>
+                  {!basketball && <span className={`${cols} hidden text-white/70 min-[400px]:block`}>{team.d}</span>}
+                  <span className={`${cols} text-white/70 ${basketball ? '' : 'hidden min-[400px]:block'}`}>{team.l}</span>
+                  {basketball && <span className="w-[34px] shrink-0 text-center tabular-nums text-white/70 hidden min-[400px]:block">{team.gf}</span>}
+                  {basketball && <span className="w-[34px] shrink-0 text-center tabular-nums text-white/70 hidden min-[400px]:block">{team.ga}</span>}
                   <span className="w-[30px] shrink-0 text-center tabular-nums text-white/70">{team.gd > 0 ? `+${team.gd}` : team.gd}</span>
                   <span className="w-[28px] shrink-0 text-center font-semibold tabular-nums">{team.pts}</span>
                   {showFollow && (

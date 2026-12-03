@@ -605,8 +605,16 @@ export default function TournamentDetailPage() {
             {/* ── FANTASY ── */}
             {activeTab === 'fantasy' && (
               <motion.div key="fy" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-6">
-                <MatchStatsSettingsCard competitionId={id} />
-                <FantasyAdminPanel competitionId={id} />
+                {String((competition as any)?.sport || '').toLowerCase() === 'basketball' ? (
+                  <p className="rounded-2xl border border-white/5 bg-white/[0.03] p-5 text-sm text-white/60">
+                    Fantasy basketball is coming later. Every game&apos;s full box score and ratings are recorded already.
+                  </p>
+                ) : (
+                  <>
+                    <MatchStatsSettingsCard competitionId={id} />
+                    <FantasyAdminPanel competitionId={id} />
+                  </>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
