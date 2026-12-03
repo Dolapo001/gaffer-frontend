@@ -130,6 +130,9 @@ export interface LineupPlayer {
 }
 
 export interface TeamLineupData {
+  teamId?: string
+  /** The team's coach, shown with any card they were given */
+  coach?: { name: string; photoUrl?: string | null } | null
   teamName: string
   name?: string
   shortName?: string

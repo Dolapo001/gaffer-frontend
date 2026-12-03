@@ -97,14 +97,22 @@ export default function TeamPricingPage() {
     onError: (err) => toast.addToast(getErrorMessage(err), 'error'),
   })
 
-  // The Fantasy position (what squads are built on). The server refuses a change that would leave managers' squads
-  // with the wrong number of players in a position, and says why.
+  // The Fantasy position (what squads are built on). It always changes; managers who bought the player in the old
+  // position are fixed with Reset in the Fantasy settings.
   const positionMutation = useMutation({
     mutationFn: ({ id, position }: { id: string; position: FantasyPosition }) => setFantasyPosition(competitionId, id, position),
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['player-pricing', competitionId, teamId] })
       qc.invalidateQueries({ queryKey: ['fantasy-position-problems', competitionId] })
-      if (r.changed) toast.addToast(`Fantasy position is now ${r.position}.`, 'success')
+      if (r.changed) {
+        const n = r.brokenSquads ?? 0
+        toast.addToast(
+          n > 0
+            ? `Fantasy position is now ${r.position}. ${n} ${n === 1 ? 'manager' : 'managers'} bought this player in the old position: go to Fantasy settings and press Reset.`
+            : `Fantasy position is now ${r.position}.`,
+          'success',
+        )
+      }
     },
     onError: (err) => toast.addToast(getErrorMessage(err), 'error'),
   })

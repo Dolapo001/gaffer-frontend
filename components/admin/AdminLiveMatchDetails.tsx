@@ -9,8 +9,10 @@ import {
 import { useRouter } from 'next/navigation'
 import { GradientButton } from '@/components/GradientButton'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { listSuspendedPlayers, getFixture, startMatch, cancelLive, updateFixture, listEvents, listLineups, saveLineup, recordEvent, teamsWithoutApprovedLineup, penaltiesSuffix, phaseLabel, type Fixture, type FixtureEvent } from '@/lib/services/fixture.service'
+import { getMatchStats, listSuspendedPlayers, getFixture, startMatch, cancelLive, updateFixture, listEvents, listLineups, saveLineup, recordEvent, teamsWithoutApprovedLineup, penaltiesSuffix, phaseLabel, type Fixture, type FixtureEvent } from '@/lib/services/fixture.service'
 import { ShootoutPanel } from '@/components/admin/ShootoutPanel'
+import { SubRatingsCard } from '@/components/admin/SubRatingsCard'
+import { StatsRecorder } from '@/components/admin/StatsRecorder'
 import { DeciderToggles } from '@/components/admin/DeciderToggles'
 import { ExtraTimeCard } from '@/components/admin/ExtraTimeCard'
 import { RescheduleCard } from '@/components/admin/RescheduleCard'
@@ -46,7 +48,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
   const queryClient = useQueryClient()
   const hasHydrated = useRef(false)
 
-  const [activeTab, setActiveTab] = useState<'lineup' | 'commentary'>('lineup')
+  const [activeTab, setActiveTab] = useState<'lineup' | 'commentary' | 'stats'>('lineup')
   const [showFulltimeConfirm, setShowFulltimeConfirm] = useState(false)
 
   // Progressive Flow State
@@ -319,6 +321,8 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
   // a cache slot briefly populated by something else) — this data drives
   // several `.filter()`/`.length` reads below and must never be non-array.
   const events = Array.isArray(rawEvents) ? rawEvents : []
+  // Match statistics: the Stats tab shows only in tournaments that record them
+  const { data: matchStats } = useQuery({ queryKey: ['match-stats', id], queryFn: () => getMatchStats(id), throwOnError: false })
   // Anything beyond the kick-off itself means the match is under way and can only end with Full time
   const matchHasEvents = events.some((e: any) => !['start', 'match_started'].includes(String(e.rawType || e.type || '').toLowerCase()))
 
@@ -740,10 +744,32 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
         <div className="flex border-b border-white/5 shrink-0">
           <button onClick={() => setActiveTab('lineup')} className={`flex-1 py-2.5 font-inter font-bold text-xs uppercase tracking-wider transition-colors ${activeTab === 'lineup' ? 'text-white border-b-2 border-[#FF5C00]' : 'text-white/40'}`}>Line-up</button>
           <button onClick={() => setActiveTab('commentary')} className={`flex-1 py-2.5 font-inter font-bold text-xs uppercase tracking-wider transition-colors ${activeTab === 'commentary' ? 'text-white border-b-2 border-[#FF5C00]' : 'text-white/40'}`}>Commentary</button>
+          {matchStats?.enabled && (
+            <button onClick={() => setActiveTab('stats')} className={`flex-1 py-2.5 font-inter font-bold text-xs uppercase tracking-wider transition-colors ${activeTab === 'stats' ? 'text-white border-b-2 border-[#FF5C00]' : 'text-white/40'}`}>Stats</button>
+          )}
         </div>
 
         <AnimatePresence mode="wait">
-          {activeTab === 'lineup' ? (
+          {activeTab === 'stats' ? (
+            <StatsRecorder
+              fixtureId={id}
+              home={{ id: String(homeId || ''), name: typeof fixture?.homeTeamId === 'object' ? ((fixture.homeTeamId as any).shortName || (fixture.homeTeamId as any).name) : 'Home' }}
+              away={{ id: String(awayId || ''), name: typeof fixture?.awayTeamId === 'object' ? ((fixture.awayTeamId as any).shortName || (fixture.awayTeamId as any).name) : 'Away' }}
+              playersOf={(side) => {
+                // Everyone who played: the starting lineup plus substitutes who came on
+                const lineup = side === 'home' ? homeLineup : awayLineup
+                const squad = side === 'home' ? flattenedHomeSquad : flattenedAwaySquad
+                const teamId = String((side === 'home' ? homeId : awayId) || '')
+                const starters = Object.values(lineup).filter(Boolean) as any[]
+                const ids = new Set(starters.map((p: any) => String(p._id || p.id)))
+                const cameOn = events
+                  .filter((e: any) => (e.rawType || e.type) === 'substitution' && String(typeof e.teamId === 'object' ? e.teamId?._id : e.teamId) === teamId)
+                  .map((e: any) => String(typeof e.playerInId === 'object' ? e.playerInId?._id : e.playerInId))
+                  .filter((pid: string) => !ids.has(pid))
+                return [...starters, ...squad.filter((p: any) => cameOn.includes(String(p._id)))]
+              }}
+            />
+          ) : activeTab === 'lineup' ? (
             <motion.div key="lineup" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
               {/* Pitch Visual */}
               <div className="space-y-2">
@@ -909,6 +935,15 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                   </button>
                 </div>
               </div>
+
+              <SubRatingsCard
+                fixtureId={id}
+                events={events}
+                sides={[
+                  { key: 'home', teamId: String(homeId || ''), name: (existingLineups as any)?.homeTeam?.teamName || 'Home', squad: flattenedHomeSquad, benchRatings: (existingLineups as any)?.homeTeam?.benchRatings || [] },
+                  { key: 'away', teamId: String(awayId || ''), name: (existingLineups as any)?.awayTeam?.teamName || 'Away', squad: flattenedAwaySquad, benchRatings: (existingLineups as any)?.awayTeam?.benchRatings || [] },
+                ]}
+              />
 
               <div className="pb-10 pt-4 px-2">
                  {isLineupDirty || saveLineupMutation.isPending ? (
@@ -1484,6 +1519,21 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                               </motion.button>
                             )}
 
+                            {/* A card can also go to the team's coach */}
+                            {flowStep === 'cardPlayer' && (() => {
+                              const coach = (existingLineups as any)?.[targetTeam === 'home' ? 'homeTeam' : 'awayTeam']?.coach
+                              if (!coach?.name) return null
+                              return (
+                                <motion.button
+                                  onClick={() => { setSelectedPlayer({ _id: '__coach__', coachName: coach.name }); setFlowStep('cardType') }}
+                                  className="flex items-center justify-between w-full max-w-[240px] px-4 py-3 bg-[#4A4646] rounded-[14px] border border-white/5 text-white font-inter font-bold text-[13px] mb-2"
+                                >
+                                  <span className="truncate">{coach.name}</span>
+                                  <span className="text-[10px] font-bold text-gaffer-orange uppercase pl-3 shrink-0">Coach</span>
+                                </motion.button>
+                              )
+                            })()}
+
                             {roster.map((player: any, idx: number) => (
                               <motion.button
                                 key={`\${player._id}-\${idx}`}
@@ -1589,7 +1639,9 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                                   type: 'yellow_card',
                                   minute: parseInt(matchMinute) || 0,
                                   teamId: selectedTeam === 'home' ? (homeId || '') : (awayId || ''),
-                                  playerId: selectedPlayer?._id
+                                  ...(selectedPlayer?._id === '__coach__'
+                                    ? { isCoach: true, coachName: selectedPlayer.coachName }
+                                    : { playerId: selectedPlayer?._id }),
                                 })
                               }}
                               className="flex-1 px-4 py-4 bg-yellow-400 rounded-xl text-black font-inter font-bold text-sm uppercase"
@@ -1602,7 +1654,9 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                                   type: 'red_card',
                                   minute: parseInt(matchMinute) || 0,
                                   teamId: selectedTeam === 'home' ? (homeId || '') : (awayId || ''),
-                                  playerId: selectedPlayer?._id
+                                  ...(selectedPlayer?._id === '__coach__'
+                                    ? { isCoach: true, coachName: selectedPlayer.coachName }
+                                    : { playerId: selectedPlayer?._id }),
                                 })
                               }}
                               className="flex-1 px-4 py-4 bg-red-500 rounded-xl text-white font-inter font-bold text-sm uppercase"

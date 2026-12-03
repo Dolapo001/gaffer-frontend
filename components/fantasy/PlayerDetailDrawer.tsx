@@ -372,6 +372,17 @@ export function PlayerDetailDrawer({ player, gameweekId, onClose, onTransfer }: 
                         </div>
                       )}
 
+                      {!!gwStats.statsPoints && (
+                        <div className="flex flex-col gap-1">
+                          <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Match stats</span>
+                          <span className={`text-lg font-bold ${gwStats.statsPoints > 0 ? 'text-white' : 'text-red-400'}`}>
+                            {gwStats.statsPoints > 0
+                              ? <span className="text-gaffer-orange text-[14px] font-semibold">+{gwStats.statsPoints} pts</span>
+                              : `${gwStats.statsPoints} pts`}
+                          </span>
+                        </div>
+                      )}
+
                       {!!gwStats.goalsConcededPoints && gwStats.goalsConcededPoints < 0 && (
                         <div className="flex flex-col gap-1">
                           <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Goals Conceded</span>

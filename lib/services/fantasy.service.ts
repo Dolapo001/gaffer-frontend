@@ -135,6 +135,8 @@ export interface PendingReplacement {
   /** What went back to the bank */
   refund: number
   wasCaptain: boolean
+  /** Where the empty place is */
+  slot?: 'xi' | 'bench'
 }
 
 export interface FantasyTeam {
@@ -142,6 +144,8 @@ export interface FantasyTeam {
   /** Places to fill after a position change (free, no transfer used), and when squad changes close */
   pendingReplacements?: PendingReplacement[]
   replacementDeadline?: string | null
+  /** The empty places can be filled now; otherwise when the next gameweek opens */
+  replacementOpen?: boolean
   userId: string
   competitionId: string
   teamName: string
@@ -226,7 +230,8 @@ export async function syncTournamentPlayers(
   competitionId: string,
 ): Promise<{ data: {
   enrolled: number; added: number; skipped: number; errors: unknown[]
-  /** Squad position changes not copied into Fantasy, because managers' squads would stop adding up */
+  /** Fantasy positions that changed with the squad, and how many managers' squads now need a Reset */
+  positionsChanged?: { fantasyPlayerId: string; from: string; to: string; squads: number }[]
   positionsHeld?: { fantasyPlayerId: string; fantasyPosition: string; squadPosition: string; squads: number }[]
   removed?: number
   restored?: number
@@ -236,36 +241,42 @@ export async function syncTournamentPlayers(
 
 export type FantasyPosition = 'GK' | 'DEF' | 'MID' | 'FWD'
 
-// PATCH /fantasy/:competitionId/players/:fantasyPlayerId/position (organisers): refused if managers' squads would break
+// PATCH /fantasy/:competitionId/players/:fantasyPlayerId/position (organisers): always changes; `brokenSquads` say how
+// many managers bought the player in the old position and now need a Reset
 export const setFantasyPosition = (competitionId: string, fantasyPlayerId: string, position: FantasyPosition) =>
-  api.patch<{ position: FantasyPosition; changed: boolean }>(`/fantasy/${competitionId}/players/${fantasyPlayerId}/position`, { position })
+  api.patch<{ position: FantasyPosition; changed: boolean; brokenSquads?: number }>(`/fantasy/${competitionId}/players/${fantasyPlayerId}/position`, { position })
 
-/** Squads that no longer add up because a player's position changed after they were bought, and who could fix it. */
+/** Squads that no longer add up because a player's position changed after they were bought, and who to Reset. */
 export interface PositionProblems {
   brokenSquads: number
-  candidates: {
+  players: {
     fantasyPlayerId: string
     name: string
     team: string | null
+    /** Their Fantasy position now */
     current: FantasyPosition
-    suggested: FantasyPosition
-    squadsFixed: number
-    /** Their Fantasy position was recently changed from `suggested`: almost certainly the one to change back */
-    recentlyChanged: boolean
+    /** What managers bought them as: the empty place left by a Reset is for this position */
+    from: FantasyPosition
+    /** How many broken squads a Reset fixes */
+    squads: number
+    /** The app saw this change happen: almost certainly the right player */
+    recorded: boolean
   }[]
-  /** A gameweek is open for squad changes, so the player can be taken out of those squads (managers pick a replacement) */
+  /** Broken squads no recorded change explains: the organiser picks which player they changed */
+  unexplained: number
+  /** Squad changes are open now, so managers can fill the empty place straight away */
   replacementOpen?: boolean
 }
 
-// POST /fantasy/:competitionId/players/:fantasyPlayerId/remove-from-broken-squads — keeps the new position; managers
-// whose squads it broke get their money back and pick a `replacementPosition` player for free
-export const removeFromBrokenSquads = (competitionId: string, fantasyPlayerId: string, replacementPosition: FantasyPosition) =>
-  api.post<{ removedFrom: number }>(`/fantasy/${competitionId}/players/${fantasyPlayerId}/remove-from-broken-squads`, { replacementPosition })
+// POST /fantasy/:competitionId/players/:fantasyPlayerId/reset-position — the player leaves every squad that bought them
+// as `fromPosition` and no longer adds up; those managers get back what they paid and fill the place for free
+export const resetPlayerPosition = (competitionId: string, fantasyPlayerId: string, fromPosition: FantasyPosition) =>
+  api.post<{ removedFrom: number }>(`/fantasy/${competitionId}/players/${fantasyPlayerId}/reset-position`, { fromPosition })
 
 // GET /fantasy/:competitionId/players/position-problems (organisers)
 export async function getPositionProblems(competitionId: string): Promise<PositionProblems> {
   const res = await api.get<{ data: PositionProblems }>(`/fantasy/${competitionId}/players/position-problems`)
-  return res.data ?? { brokenSquads: 0, candidates: [] }
+  return res.data ?? { brokenSquads: 0, players: [], unexplained: 0 }
 }
 
 // PATCH /fantasy/:competitionId/season/rules (organiser): squad size, bench, club limit, budget.
@@ -658,6 +669,8 @@ export interface PlayerHistoryEntry {
   penaltySavePoints?: number
   savePoints?: number
   bonusPoints?: number
+  /** Points from match statistics (shots on target, key passes...) */
+  statsPoints?: number
 }
 
 // GET /fantasy/:competitionId/players/:fantasyPlayerId/history

@@ -27,6 +27,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useToastStore } from '@/store/toastStore'
 import { getErrorMessage, getImageUrl } from '@/lib/api'
 import { FantasyAdminPanel } from '@/components/admin/FantasyAdminPanel'
+import { MatchStatsSettingsCard } from '@/components/admin/MatchStatsSettingsCard'
 import { KnockoutBuilderCard } from '@/components/admin/KnockoutBuilderCard'
 import { TournamentBracket } from '@/components/admin/TournamentBracket'
 import { EditTournamentModal } from '@/components/tournament/EditTournamentModal'
@@ -603,7 +604,8 @@ export default function TournamentDetailPage() {
 
             {/* ── FANTASY ── */}
             {activeTab === 'fantasy' && (
-              <motion.div key="fy" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+              <motion.div key="fy" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-6">
+                <MatchStatsSettingsCard competitionId={id} />
                 <FantasyAdminPanel competitionId={id} />
               </motion.div>
             )}

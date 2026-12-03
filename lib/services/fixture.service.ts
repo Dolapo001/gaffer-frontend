@@ -481,3 +481,75 @@ export async function teamsWithoutApprovedLineup(
   if (!approved(lineups.awayTeam)) missing.push(names.away)
   return missing
 }
+
+// PATCH /fixtures/:id/lineups/:teamId/bench-rating — a substitute's rating; null goes back to the worked-out one
+export const setBenchRating = (fixtureId: string, teamId: string, playerId: string, rating: number | null) =>
+  api.patch<{ playerId: string; rating: number | null }>(`/fixtures/${fixtureId}/lineups/${teamId}/bench-rating`, { playerId, rating })
+
+/** A match in the feed */
+export interface FeedFixture {
+  _id: string
+  status: string
+  kickoffAt: string | null
+  startedAt?: string | null
+  score: { home: number; away: number }
+  shootout?: { status: string; home: number; away: number } | null
+  phase?: string
+  home: { _id: string; name: string; shortName?: string | null; logoUrl?: string | null } | null
+  away: { _id: string; name: string; shortName?: string | null; logoUrl?: string | null } | null
+}
+export interface FeedGroup {
+  competition: { _id: string; name: string; handle?: string; orgName: string | null; logoUrl: string | null }
+  fixtures: FeedFixture[]
+}
+
+// GET /fixtures/feed — public: every league's matches for a day (viewer's timezone), or only the ones being played
+export const getMatchFeed = ({ date, tz, live }: { date: string; tz: number; live?: boolean }) =>
+  api.get<{ date: string; live: boolean; groups: FeedGroup[] }>(
+    `/fixtures/feed?date=${encodeURIComponent(date)}&tz=${tz}${live ? '&live=1' : ''}`,
+    { public: true },
+  )
+
+/** Fans' votes on a match */
+export interface MatchVotes {
+  winner: { open: boolean; home: number; draw: number; away: number; total: number; mine: 'home' | 'draw' | 'away' | null }
+  motm: { open: boolean; players: { playerId: string; votes: number }[]; total: number; mine: string | null }
+}
+// GET /fixtures/:id/votes — public counts, plus your own vote when signed in
+export const getMatchVotes = (fixtureId: string) => api.get<MatchVotes>(`/fixtures/${fixtureId}/votes`)
+// POST /fixtures/:id/votes — winner: home | draw | away; motm: a player id
+export const voteOnMatch = (fixtureId: string, kind: 'winner' | 'motm', choice: string) =>
+  api.post<MatchVotes>(`/fixtures/${fixtureId}/votes`, { kind, choice })
+
+/** A match's statistics (tournaments that record them) */
+export interface MatchStats {
+  enabled: boolean
+  recorded: string[]
+  countsForFantasy: boolean
+  fromGameweek: number | null
+  labels: Record<string, string>
+  home: Record<string, number | null>
+  away: Record<string, number | null>
+  teams: Record<string, Record<string, number>>
+  players: Record<string, Record<string, number | string>>
+}
+// GET /fixtures/:id/stats — public
+export const getMatchStats = (fixtureId: string) => api.get<MatchStats>(`/fixtures/${fixtureId}/stats`, { public: true })
+// PATCH /fixtures/:id/stats — the console's +1 / -1 (or possession)
+export const changeMatchStat = (fixtureId: string, body: { teamId: string; key: string; playerId?: string; delta?: number; value?: number }) =>
+  api.patch<MatchStats>(`/fixtures/${fixtureId}/stats`, body)
+
+/** A tournament's match statistics settings */
+export interface StatsSettings {
+  enabled: boolean
+  recorded: string[]
+  countsForFantasy: boolean
+  fromGameweek: number | null
+  available: { team: string[]; player: string[] }
+  labels: Record<string, string>
+  pointsGuide: { key: string; text: string }[]
+  firstOpenGameweek: number
+}
+export const getStatsSettings = (competitionId: string) => api.get<StatsSettings>(`/competitions/${competitionId}/stats-settings`)
+export const saveStatsSettings = (competitionId: string, body: Partial<Pick<StatsSettings, 'enabled' | 'recorded' | 'countsForFantasy' | 'fromGameweek'>>) =>
+  api.put<StatsSettings>(`/competitions/${competitionId}/stats-settings`, body)

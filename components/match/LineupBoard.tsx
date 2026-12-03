@@ -114,6 +114,14 @@ function SubstitutesCard({ home, away, events }: { home: TeamLineupData; away: T
   const router = useRouter()
   const cameOn = (p: LineupPlayer) => events.find((e: any) => ['sub', 'substitution'].includes(String(e.type || e.rawType).toLowerCase()) && idOf(e.playerInId || e.relatedPlayerId) === String(p.id))
   const bench = team.bench || []
+  // Substitutes who came on are rated like starters: the organiser's rating, or one worked out from what they did
+  const subLine = (p: LineupPlayer) => {
+    const mine = eventsForPlayer(p.id, events)
+    const t = (e: any) => String(e.rawType || e.type || '').toLowerCase()
+    const rating = p.rating != null && !Number.isNaN(p.rating) ? p.rating : calculatePlayerRating(p.position || 'MID', mine)
+    return { rating, goals: mine.filter((e) => ['goal', 'penalty_scored'].includes(t(e))).length, assists: mine.filter((e) => t(e) === 'assist').length }
+  }
+  const coachCards = events.filter((e: any) => e.isCoach && idOf(e.teamId) === String(team.teamId || ''))
   return (
     <section className="rounded-2xl bg-[#1B1D25]">
       <div className="p-3">
@@ -126,6 +134,26 @@ function SubstitutesCard({ home, away, events }: { home: TeamLineupData; away: T
           ))}
         </div>
       </div>
+      {team.coach && (
+        <div className="px-4 pb-3">
+          <div className="flex items-center gap-3 py-2">
+            <Avatar photoUrl={team.coach.photoUrl || undefined} size={36} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-body text-[15px] font-medium text-white">{team.coach.name}</span>
+              <span className="block font-body text-[12px] text-gaffer-orange">Coach</span>
+            </span>
+            {coachCards.map((c: any) => {
+              const red = String(c.rawType || c.type).toLowerCase() === 'red_card' || /red card|sent off/i.test(String(c.description || ''))
+              return (
+                <span key={c._id || c.id} className="flex shrink-0 items-center gap-1 font-body text-[12px] text-white/60" title={red ? 'Red card' : 'Yellow card'}>
+                  <span className="h-[13px] w-[9px] rounded-[1.5px]" style={{ background: red ? '#DC2626' : '#FACC15' }} />
+                  {c.minute != null ? `${c.minute}'` : ''}
+                </span>
+              )
+            })}
+          </div>
+        </div>
+      )}
       <h3 className="px-4 pb-1 pt-1 text-center font-body text-[15px] font-semibold text-white">Substitutes</h3>
       {bench.length === 0 ? (
         <p className="px-4 pb-5 text-center font-body text-sm text-white/45">No substitutes named.</p>
@@ -139,7 +167,17 @@ function SubstitutesCard({ home, away, events }: { home: TeamLineupData; away: T
                   <Avatar photoUrl={p.photoUrl} size={36} />
                   <span className="w-6 shrink-0 text-right font-body text-[14px] tabular-nums text-white/50">{p.jerseyNumber}</span>
                   <span className="min-w-0 flex-1 truncate font-body text-[15px] font-medium text-white">{p.fullName || p.name}</span>
-                  {on && <span className="shrink-0 font-body text-[13px] font-semibold text-[#16A34A]">↑ {on.minute}&apos;</span>}
+                  {on && (() => {
+                    const s = subLine(p)
+                    return (
+                      <>
+                        {s.goals > 0 && <span className="shrink-0 font-body text-[12px] text-white/80" title={`${s.goals} goal${s.goals > 1 ? 's' : ''}`}>⚽{s.goals > 1 ? `×${s.goals}` : ''}</span>}
+                        {s.assists > 0 && <span className="shrink-0 rounded bg-blue-600 px-1 font-body text-[10px] font-bold text-white" title={`${s.assists} assist${s.assists > 1 ? 's' : ''}`}>A{s.assists > 1 ? s.assists : ''}</span>}
+                        <span className="shrink-0 font-body text-[13px] font-semibold text-[#16A34A]">↑ {on.minute}&apos;</span>
+                        <span className={`shrink-0 rounded px-1.5 py-0.5 font-body text-[12px] font-bold tabular-nums ${s.rating >= 7 ? 'bg-[#16A34A] text-white' : s.rating >= 6 ? 'bg-[#EAB308] text-black' : 'bg-[#DC2626] text-white'}`}>{s.rating.toFixed(1)}</span>
+                      </>
+                    )
+                  })()}
                 </button>
               </li>
             )

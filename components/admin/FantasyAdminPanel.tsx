@@ -77,9 +77,9 @@ export function FantasyAdminPanel({ competitionId }: Props) {
       qc.invalidateQueries({ queryKey: ['team-pricing', competitionId] })
       qc.invalidateQueries({ queryKey: ['fantasy-sync-status', competitionId] })
       const added = res.data.added ?? 0
-      const held = res.data.positionsHeld?.length ?? 0
-      const heldNote = held > 0
-        ? ` ${held} squad position ${held === 1 ? 'change was' : 'changes were'} not copied into Fantasy, because managers already bought ${held === 1 ? 'that player' : 'those players'} in the old position.`
+      const needReset = (res.data.positionsChanged ?? []).filter((c) => c.squads > 0)
+      const heldNote = needReset.length > 0
+        ? ` ${needReset.length} ${needReset.length === 1 ? 'player' : 'players'} changed position after managers bought them. Press Reset under "Squads broken by a position change".`
         : ''
       toast.addToast(
         (added > 0

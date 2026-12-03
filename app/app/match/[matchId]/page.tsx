@@ -25,13 +25,24 @@ import { CommentaryIcon } from '@/components/CommentaryIcon'
 import { type TeamLineupData, type LineupPlayer } from '@/components/match/MatchLineupPitch'
 import { LineupBoard } from '@/components/match/LineupBoard'
 import { MatchHeader } from '@/components/match/MatchHeader'
+import { MatchDetailsTab } from '@/components/match/MatchDetailsTab'
+import { MatchStatsTab } from '@/components/match/MatchStatsTab'
+import { StandingsTables } from '@/components/league/StandingsTables'
+
+type MatchTab = 'details' | 'commentary' | 'lineup' | 'stats' | 'standings'
+const TAB_LABEL: Record<MatchTab, string> = { details: 'Details', commentary: 'Commentary', lineup: 'Lineups', stats: 'Statistics', standings: 'Standings' }
+/** Statistics only shows in tournaments that record match stats */
+function tabsFor(fixture: any): MatchTab[] {
+  const stats = Boolean(fixture?.competitionId?.statsSettings?.enabled)
+  return ['details', 'commentary', 'lineup', ...(stats ? (['stats'] as const) : []), 'standings']
+}
 
 export default function MatchCenterPage() {
   const router = useRouter()
   const goBack = useGoBack('/app/league')
   const params = useParams()
   const matchId = params.matchId as string
-  const [activeTab, setActiveTab] = useState<'lineup' | 'commentary'>('commentary')
+  const [activeTab, setActiveTab] = useState<MatchTab>('details')
   const [lineupTeam, setLineupTeam] = useState<'home' | 'away'>('home')
   const qc = useQueryClient()
   const toast = useToastStore()
@@ -140,17 +151,17 @@ export default function MatchCenterPage() {
         onFollow={() => followMutation.mutate()}
         onBack={goBack}
         tabs={
-          <div className="flex border-b border-white/[0.08] px-4" role="tablist">
-            {(['lineup', 'commentary'] as const).map((tab) => (
+          <div className="no-scrollbar flex overflow-x-auto border-b border-white/[0.08] px-2" role="tablist">
+            {tabsFor(fixture).map((tab) => (
               <button
                 key={tab}
                 role="tab"
                 aria-selected={activeTab === tab}
                 onClick={() => setActiveTab(tab)}
-                className={`relative flex-1 py-3.5 text-[14px] font-semibold transition-colors ${activeTab === tab ? 'text-white' : 'text-white/45'}`}
+                className={`relative shrink-0 px-4 py-3.5 text-[14px] font-semibold transition-colors ${activeTab === tab ? 'text-white' : 'text-white/45'}`}
               >
-                {tab === 'lineup' ? 'Lineups' : 'Commentary'}
-                {activeTab === tab && <motion.div layoutId="matchTab" className="absolute bottom-[-1px] left-6 right-6 h-[3px] rounded-t bg-gaffer-orange" />}
+                {TAB_LABEL[tab]}
+                {activeTab === tab && <motion.div layoutId="matchTab" className="absolute bottom-[-1px] left-3 right-3 h-[3px] rounded-t bg-gaffer-orange" />}
               </button>
             ))}
           </div>
@@ -167,7 +178,23 @@ export default function MatchCenterPage() {
       {/* Tab Content */}
       <div className="px-3">
          <AnimatePresence mode="wait">
-            {activeTab === 'lineup' ? (
+            {activeTab === 'details' ? (
+               <motion.div key="details" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                  <MatchDetailsTab fixture={fixture} events={events} lineups={lineupsData} matchId={matchId} />
+               </motion.div>
+            ) : activeTab === 'stats' ? (
+               <motion.div key="stats" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                  <MatchStatsTab matchId={matchId} fixture={fixture} />
+               </motion.div>
+            ) : activeTab === 'standings' ? (
+               <motion.div key="standings" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                  <StandingsTables
+                     leagueId={String((fixture as any).competitionId?._id || (fixture as any).competitionId || '')}
+                     onlyTeamIds={[String((fixture as any).homeTeamId?._id || ''), String((fixture as any).awayTeamId?._id || '')]}
+                     showFollow={false}
+                  />
+               </motion.div>
+            ) : activeTab === 'lineup' ? (
                <motion.div
                   key="lineup"
                   initial={{ opacity: 0, scale: 0.98 }}
@@ -253,6 +280,8 @@ export default function MatchCenterPage() {
                      const awayBench    = mapPlayers(awayLineupObj?.bench || [], awaySlotsList)
 
                      const homeTeamData: TeamLineupData = {
+                        teamId: String(homeIdStr),
+                        coach: homeLineupObj?.coach ?? null,
                         teamName: homeTeam.name,
                         shortName: homeTeam.shortName || homeTeam.name,
                         logoUrl: homeTeam.logoUrl || undefined,
@@ -263,6 +292,8 @@ export default function MatchCenterPage() {
                      }
 
                      const awayTeamData: TeamLineupData = {
+                        teamId: String(awayIdStr),
+                        coach: awayLineupObj?.coach ?? null,
                         teamName: awayTeam.name,
                         shortName: awayTeam.shortName || awayTeam.name,
                         logoUrl: awayTeam.logoUrl || undefined,
