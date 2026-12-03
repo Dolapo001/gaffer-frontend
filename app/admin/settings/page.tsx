@@ -38,9 +38,9 @@ export default function AdminSettingsPage() {
       toast.addToast({ type: 'success', message: 'Logo updated successfully' })
       setLogoPreview(null)
       setSelectedFile(null)
-      // Update displayed logo from returned imageUrl
-      if (res.data?.imageUrl) {
-        setLogoPreview(res.data.imageUrl)
+      // Update displayed logo from the returned organisation
+      if (res.org?.logoUrl) {
+        setLogoPreview(res.org.logoUrl)
       }
     },
     onError: (err) => {
@@ -98,6 +98,8 @@ export default function AdminSettingsPage() {
     const reader = new FileReader()
     reader.onload = () => setLogoPreview(reader.result as string)
     reader.readAsDataURL(file)
+    // Save straight away: a preview alone looked saved, so logos were often never uploaded
+    if (org) uploadMutation.mutate({ orgId: org._id, file })
   }
 
   const handleUpload = () => {
@@ -190,7 +192,7 @@ export default function AdminSettingsPage() {
                 ) : (
                   <>
                     <Check size={15} />
-                    Upload Logo
+                    Try the upload again
                   </>
                 )}
               </button>

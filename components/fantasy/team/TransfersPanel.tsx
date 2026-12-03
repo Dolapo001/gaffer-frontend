@@ -78,7 +78,17 @@ export function TransfersPanel({ competitionId, initialPlayerOutId, onClose }: T
   })
 
   const currentGw = gameweeks.length ? getCurrentGameweek(gameweeks, fixtures) : undefined
-  const stageRules = getStageRules(currentGw?.stage)
+  // The organiser's rules for this round when the server sends them, otherwise the usual rules for the stage
+  const fallbackRules = getStageRules(currentGw?.stage)
+  const stageRules = currentGw?.effectiveRules
+    ? {
+        name: currentGw.name || fallbackRules.name,
+        maxPerRealTeam: currentGw.effectiveRules.maxPerClub,
+        isUnlimitedTransfers: currentGw.effectiveRules.unlimitedTransfers,
+        freeTransfers: currentGw.effectiveRules.freeTransfers,
+        transferHit: currentGw.effectiveRules.transferHit,
+      }
+    : { ...fallbackRules, transferHit: 4 }
 
   const squad: FantasyPlayer[] = myTeam
     ? [...((myTeam as any).startingXI ?? []), ...((myTeam as any).bench ?? [])]
@@ -129,7 +139,7 @@ export function TransfersPanel({ competitionId, initialPlayerOutId, onClose }: T
 
   const playerName = (p: FantasyPlayer) => {
     const pid = p.playerId as any
-    return pid ? `${pid.firstName} ${pid.lastName}` : p._id.slice(-6)
+    return pid ? ((pid as any).displayName?.trim() || `${pid.firstName} ${pid.lastName}`) : p._id.slice(-6)
   }
   const teamName = (p: FantasyPlayer) => (p.teamId as any)?.name ?? ''
 
@@ -177,7 +187,7 @@ export function TransfersPanel({ competitionId, initialPlayerOutId, onClose }: T
                 Stage Rules
               </span>
               <span className="text-white text-xs font-bold font-chakra">
-                {stageRules.name} · Max {stageRules.maxPerRealTeam}/club
+                {stageRules.name} · Max {stageRules.maxPerRealTeam}/club · Extra transfer -{stageRules.transferHit}
               </span>
             </div>
             <div className="flex-1 bg-gaffer-card border border-gaffer-border rounded-xl px-3 py-2 text-center">
@@ -216,7 +226,10 @@ export function TransfersPanel({ competitionId, initialPlayerOutId, onClose }: T
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-white font-body font-medium text-sm truncate">{playerName(p)}</p>
-                          <p className="text-gaffer-muted text-xs font-body">{teamName(p)}</p>
+                          <p className="text-gaffer-muted text-xs font-body">
+                            {teamName(p)}
+                            {p.isAvailable === false && <span className="ml-1.5 text-red-400 font-semibold">· Left Fantasy, replace free</span>}
+                          </p>
                         </div>
                         <p className="text-gaffer-orange font-display font-bold text-sm flex-shrink-0">
                           {formatSquadValue((p as any).sellPrice ?? p.price)}
@@ -234,6 +247,9 @@ export function TransfersPanel({ competitionId, initialPlayerOutId, onClose }: T
                     <div className="flex-1 min-w-0">
                       <p className="text-red-400 text-xs font-body">Transferring out:</p>
                       <p className="text-white font-body font-medium text-sm">{playerName(playerOut)}</p>
+                      {playerOut.isAvailable === false && (
+                        <p className="text-green-300 text-[11px] font-body">Free: no transfer used, full price back</p>
+                      )}
                     </div>
                     <div className="text-right flex-shrink-0">
                       <span className="text-gaffer-orange font-display font-bold text-sm block">

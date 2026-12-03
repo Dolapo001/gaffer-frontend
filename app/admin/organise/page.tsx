@@ -8,12 +8,12 @@ import { OrganiseCreateSheet } from './components/OrganiseCreateSheet'
 import { OrganiseDetails } from './components/OrganiseDetails'
 import { OrganiseShare } from './components/OrganiseShare'
 import { OrganiseSelectTeam } from './components/OrganiseSelectTeam'
-import type { Team, Group, Player, OrganiseView, JerseyFormConfig } from './types'
+import { DEFAULT_JERSEY_FORM, type Team, type Group, type Player, type OrganiseView, type JerseyFormConfig } from './types'
 import { useUIStore } from '@/store/uiStore'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   listTeams, createTeam, getTeam, updateTeam, deleteTeam,
-  listPlayers, updatePlayer, addPlayer, uploadPlayerPhoto,
+  listPlayers, updatePlayer, removePlayer, addPlayer, uploadPlayerPhoto,
   getTeamPhotos, uploadTeamPhoto, deleteTeamPhoto,
   registerTeamForCompetition,
   Team as BackendTeam, type TeamPhoto,
@@ -316,10 +316,7 @@ export default function OrganizePage() {
     meta: { suppressGlobalError: true },
   })
 
-  const [jerseyConfig, setJerseyConfig] = useState<JerseyFormConfig>({
-    home: { primaryColor: '#1D4ED8', secondaryColor: '#ffffff', jerseyPattern: 'solid' },
-    away: { primaryColor: '#ffffff', secondaryColor: '#1D4ED8', jerseyPattern: 'solid' },
-  })
+  const [jerseyConfig, setJerseyConfig] = useState<JerseyFormConfig>(DEFAULT_JERSEY_FORM)
 
   // ── Mappings ─────────────────────────────────────────────────────────────
 
@@ -403,7 +400,8 @@ export default function OrganizePage() {
         await createTeamMutation.mutateAsync({
           name: teamName,
           handle: teamName.toLowerCase().replace(/\s+/g, '-'),
-          sport: 'Football',
+          // A team added inside a tournament plays that tournament's sport (basketball teams get basketball positions)
+          sport: (competitions as any[] | undefined)?.find((c: any) => c._id === selectedCompetitionId)?.sport || 'Football',
           logoUrl,
           maxPlayers: parseInt(maxPlayers) || 11,
           jersey: jerseyConfig.home,
@@ -439,10 +437,7 @@ export default function OrganizePage() {
       setTeamName('')
       setLogoPreview(null)
       setSelectedTeamsForGroup([])
-      setJerseyConfig({
-        home: { primaryColor: '#1D4ED8', secondaryColor: '#ffffff', jerseyPattern: 'solid' },
-        away: { primaryColor: '#ffffff', secondaryColor: '#1D4ED8', jerseyPattern: 'solid' },
-      })
+      setJerseyConfig(DEFAULT_JERSEY_FORM)
     } catch (err) {
       addToast(getErrorMessage(err), 'error')
     }
@@ -509,6 +504,20 @@ export default function OrganizePage() {
       payload: { squadStatus }
     })
   }
+
+  const removePlayerMutation = useMutation({
+    mutationFn: ({ teamId, playerId }: { teamId: string; playerId: string }) => removePlayer(teamId, playerId),
+    onSuccess: () => {
+      addToast('Player removed from the squad', 'success')
+      queryClient.invalidateQueries({ queryKey: ['players', selectedTeam?.id] })
+      queryClient.invalidateQueries({ queryKey: ['teams', orgId] })
+      queryClient.invalidateQueries({ queryKey: ['team-detail', selectedTeam?.id] })
+      queryClient.invalidateQueries({ queryKey: ['competition-teams'] })
+      queryClient.invalidateQueries({ queryKey: ['comp-team-counts'] })
+    },
+    onError: (err) => addToast(getErrorMessage(err), 'error'),
+    meta: { suppressGlobalError: true },
+  })
 
   const updatePlayerMutation = useMutation({
     mutationFn: ({ teamId, playerId, payload }: { teamId: string, playerId: string, payload: any }) => updatePlayer(teamId, playerId, payload),
@@ -619,7 +628,7 @@ export default function OrganizePage() {
           className="flex items-center px-4 md:px-6 pb-4 border-b border-white/10 shrink-0"
           style={{ paddingTop: 'max(env(safe-area-inset-top), 1rem)' }}
         >
-          <h1 className="text-xl font-chakra font-black text-white uppercase tracking-tighter">Organize</h1>
+          <h1 className="text-xl font-chakra font-black text-white uppercase tracking-tighter">Teams</h1>
         </div>
         <div className="flex-1 flex flex-col items-center justify-center px-8 text-center space-y-8">
           <div className="w-20 h-20 bg-orange-500/10 rounded-full flex items-center justify-center">
@@ -748,6 +757,9 @@ export default function OrganizePage() {
                 onRegisterTeam={(competitionId) => {
                   if (selectedTeam) registerTeamMutation.mutate({ teamId: selectedTeam.id, competitionId })
                 }}
+                onRemovePlayer={(playerId: string) => {
+                  if (selectedTeam) removePlayerMutation.mutate({ teamId: selectedTeam.id, playerId })
+                }}
                 onUpdatePlayer={(playerId: string, payload: any) => {
                   if (!selectedTeam) return
                   updatePlayerMutation.mutate({ teamId: selectedTeam.id, playerId, payload })
@@ -760,6 +772,7 @@ export default function OrganizePage() {
                 }}
                 orgName={orgs?.[0]?.name}
                 orgLogoUrl={orgs?.[0]?.logoUrl}
+                orgId={orgId || undefined}
               />
             )}
 

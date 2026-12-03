@@ -94,6 +94,16 @@ export const PitchPlayerCard: React.FC<PitchPlayerCardProps> = ({
           </div>
         )}
 
+        {/* Captain / vice-captain badge, like Fantasy Premier League: a black disc with a white C or V */}
+        {captaincy && (
+          <div
+            aria-label={captaincy === 'C' ? 'Captain' : 'Vice-captain'}
+            className="absolute -top-1.5 -right-1.5 z-20 w-[17px] h-[17px] rounded-full bg-black border border-white flex items-center justify-center text-white text-[9px] font-black leading-none shadow-md"
+          >
+            {captaincy}
+          </div>
+        )}
+
         {/* JERSEY CONTAINER — Scaled to 54 width to ensure both sleeves are visible */}
         <div className="absolute" style={{ top: 9.7, left: (51.3 - 44.4) / 2, width: 44.4, height: 58.5, overflow: 'visible' }}>
             <div style={{ filter: jerseyGlow || undefined }} className="w-full h-full flex items-center justify-center">
@@ -110,10 +120,10 @@ export const PitchPlayerCard: React.FC<PitchPlayerCardProps> = ({
         <div
           className="absolute z-10 w-full flex flex-col items-center shadow-lg"
           style={{
-            top: 49.13,
-            left: 0,
-            width: 51.3,
-            height: 23,
+            top: 47,
+            left: (51.3 - 64) / 2,
+            width: 64,
+            height: 30,
             borderRadius: '0 0 4px 4px',
             overflow: 'hidden',
             borderTop: '0.5px solid rgba(0,0,0,0.1)',
@@ -122,8 +132,8 @@ export const PitchPlayerCard: React.FC<PitchPlayerCardProps> = ({
           {/* Top Half: Player Name */}
           <div className="w-full bg-white flex items-center justify-center" style={{ height: '52%' }}>
             <p
-              className="w-full text-center truncate font-black leading-none px-1.5"
-              style={{ fontSize: 8.2, color: '#310b42' }}
+              className="w-full truncate px-1 text-center font-body font-bold leading-none"
+              style={{ fontSize: 11, color: '#22102c' }}
             >
               {playerName || 'Player'}
             </p>
@@ -132,15 +142,15 @@ export const PitchPlayerCard: React.FC<PitchPlayerCardProps> = ({
           <div className="w-full bg-[#f3f0f5] flex items-center justify-center border-t border-black/5" style={{ height: '48%' }}>
             {points != null ? (
               <p
-                className="w-full text-center truncate font-black leading-none"
-                style={{ fontSize: 8.5, color: '#ff6b00' }}
+                className="w-full truncate text-center font-body font-bold leading-none"
+                style={{ fontSize: 10.5, color: '#e35d00' }}
               >
                 {points} pts
               </p>
             ) : (
               <p
-                className="w-full text-center truncate font-extrabold uppercase leading-none px-1"
-                style={{ fontSize: 6.8, color: '#4a0e63', opacity: 0.9 }}
+                className="w-full truncate px-1 text-center font-body font-semibold leading-none"
+                style={{ fontSize: 10, color: '#4a3556' }}
               >
                 {fixture || 'TBC'}
               </p>

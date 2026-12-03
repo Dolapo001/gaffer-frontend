@@ -1,8 +1,10 @@
 'use client'
 
 import { PlayersPerSidePicker } from '@/components/tournament/PlayersPerSidePicker'
+import { BasketballSettingsFields, BASKETBALL_DEFAULTS, isBasketballSport, type BasketballSettings } from '@/components/tournament/BasketballSettingsFields'
 import { CardRulesPicker, STANDARD_CARD_RULES, cardRulesPayload, isStandardCards, type CardRules } from '@/components/tournament/CardRulesPicker'
 import { useState, useEffect } from 'react'
+import { useUIStore } from '@/store/uiStore'
 import { motion, AnimatePresence } from 'framer-motion'
 import { 
   ChevronLeft, Trash2, Plus, Trophy, LayoutGrid, 
@@ -50,6 +52,9 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
   const orgId = org?._id
 
   const [step, setStep] = useState(0)
+  // The form covers the whole screen: hide the bottom menu so it can't sit over the Next / Create buttons
+  const { hideNavbar, showNavbar } = useUIStore()
+  useEffect(() => { hideNavbar(); return () => showNavbar() }, [hideNavbar, showNavbar])
   const [showConfirm, setShowConfirm] = useState(false)
   const [activeConfigType, setActiveConfigType] = useState<string | null>(null)
   const [editingFormatId, setEditingFormatId] = useState<string | null>(null)
@@ -65,8 +70,17 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
     startDate: new Date().toISOString().split('T')[0],
     endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     photo: '',
-    photoFile: null as File | null
+    photoFile: null as File | null,
+    // Record match statistics (shots, key passes, saves...): fine-tuned later in the tournament's settings
+    recordStats: false,
+    basketball: BASKETBALL_DEFAULTS as BasketballSettings,
   })
+  const isBasketball = isBasketballSport(details.sport)
+  // Basketball has no draws: a win is 2 points, a loss 1 (football: 3 / 1 / 0)
+  useEffect(() => {
+    setRules((r) => (isBasketball ? { ...r, winPoints: 2, drawPoints: 0, lossPoints: 1, perGoalPoints: 0, cleanSheetPoints: 0 } : { ...r, winPoints: 3, drawPoints: 1, lossPoints: 0 }))
+    setPointSystem('Standard')
+  }, [isBasketball])
 
   const [selectedFormat, setSelectedFormat] = useState('round_robin')
   const [pointSystem, setPointSystem] = useState('Standard')
@@ -233,16 +247,23 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
       startDate: new Date(details.startDate).toISOString(),
       endDate: new Date(details.endDate).toISOString(),
       format: selectedFormat,
-      gameFormat: {
-        playersPerSide: details.playersPerSide,
-        ...(isStandardCards(details.cardRules) ? {} : { cardRules: cardRulesPayload(details.cardRules) }),
-      },
+      gameFormat: isBasketball
+        ? { playersPerSide: 5 }
+        : {
+            playersPerSide: details.playersPerSide,
+            ...(isStandardCards(details.cardRules) ? {} : { cardRules: cardRulesPayload(details.cardRules) }),
+          },
+      ...(isBasketball ? { basketball: details.basketball } : {}),
       bannerUrl: details.photo.startsWith('blob:') ? undefined : details.photo,
       stages, // Essential for publishing
+      ...(details.recordStats && !isBasketball
+        ? { statsSettings: { enabled: true, recorded: ['shots_on_target', 'shots_off_target', 'key_passes', 'saves', 'corners', 'fouls'] } }
+        : {}),
       maxTeams: totalMaxTeams,
+      // Basketball: no draws; a win 2 points, a loss 1 (international rules)
       rules: {
          winPoints: rules.winPoints,
-         drawPoints: rules.drawPoints,
+         drawPoints: isBasketball ? 0 : rules.drawPoints,
          lossPoints: rules.lossPoints,
          perGoalPoints: rules.perGoalPoints,
          cleanSheetPoints: rules.cleanSheetPoints,
@@ -387,7 +408,7 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                 ))}
               </div>
             </div>
-            <div className="space-y-4">
+            {!isBasketball && <div className="space-y-4">
               <label className="text-base text-white font-chakra font-black uppercase">Bonus Points</label>
               <div className="grid grid-cols-2 gap-4">
                  <div className="space-y-2">
@@ -411,7 +432,7 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                     />
                  </div>
               </div>
-            </div>
+            </div>}
           </div>
           <div className="pt-8">
             <GradientButton onClick={handleFinalConfirm} className="h-14 w-full rounded-2xl font-chakra font-black text-base uppercase tracking-wider">
@@ -504,7 +525,8 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                   <label className="text-[11px] font-chakra font-black uppercase tracking-widest text-white/40 ml-1">Sport</label>
                   <div className="relative">
                     <select value={details.sport} onChange={(e) => setDetails({...details, sport: e.target.value})} className="w-full h-14 bg-[#1E2032] border border-white/5 rounded-2xl px-6 text-white text-sm focus:outline-none transition-all font-chakra font-bold appearance-none capitalize">
-                      {(org?.sports?.length ? org.sports : ['Football', 'Basketball']).map(s => (
+                      {/* Every sport Gaffer runs, plus any the organisation listed */}
+                      {Array.from(new Set(['Football', 'Basketball', ...((org?.sports as string[] | undefined) ?? []).map((x) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase())])).map(s => (
                         <option key={s} value={s}>{s}</option>
                       ))}
                     </select>
@@ -528,13 +550,19 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                   </div>
                 </div>
 
-                <div className="text-start">
-                  <PlayersPerSidePicker value={details.playersPerSide} onChange={(n) => setDetails({ ...details, playersPerSide: n })} />
-                </div>
+                {isBasketball ? (
+                  <BasketballSettingsFields value={details.basketball} onChange={(v) => setDetails({ ...details, basketball: v })} />
+                ) : (
+                  <>
+                    <div className="text-start">
+                      <PlayersPerSidePicker value={details.playersPerSide} onChange={(n) => setDetails({ ...details, playersPerSide: n })} />
+                    </div>
 
-                <div className="text-start">
-                  <CardRulesPicker value={details.cardRules} onChange={(v) => setDetails({ ...details, cardRules: v })} />
-                </div>
+                    <div className="text-start">
+                      <CardRulesPicker value={details.cardRules} onChange={(v) => setDetails({ ...details, cardRules: v })} />
+                    </div>
+                  </>
+                )}
 
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2 text-start">
@@ -557,6 +585,23 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                   </div>
                 </div>
               </div>
+
+              {/* Match statistics: asked up front, fine-tuned (and linked to Fantasy) in the tournament's settings */}
+              {!isBasketball && <button
+                type="button"
+                role="switch"
+                aria-checked={details.recordStats}
+                onClick={() => setDetails({ ...details, recordStats: !details.recordStats })}
+                className="mt-6 w-full flex items-center gap-4 bg-[#1E2032] border border-white/5 rounded-2xl px-5 py-4 text-start"
+              >
+                <span className="flex-1 min-w-0">
+                  <span className="block text-white text-sm font-chakra font-bold">Record match statistics</span>
+                  <span className="block text-white/40 text-xs mt-0.5">Shots, key passes, saves, corners and fouls, counted during the match. You can change which ones, and whether they give Fantasy points, in the tournament settings.</span>
+                </span>
+                <span className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${details.recordStats ? 'bg-[#FF8904]' : 'bg-white/15'}`}>
+                  <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${details.recordStats ? 'left-6' : 'left-1'}`} />
+                </span>
+              </button>}
 
               <div className="pt-8 text-center">
                 <button 
@@ -618,7 +663,7 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                    <button 
                       onClick={() => {
                         setPointSystem('Standard')
-                        setRules({ ...rules, winPoints: 3, drawPoints: 1, lossPoints: 0 })
+                        setRules(isBasketball ? { ...rules, winPoints: 2, drawPoints: 0, lossPoints: 1 } : { ...rules, winPoints: 3, drawPoints: 1, lossPoints: 0 })
                       }}
                       className={`flex-1 flex items-center justify-center font-chakra font-black text-sm uppercase tracking-wider relative z-10 transition-colors ${pointSystem === 'Standard' ? 'text-white' : 'text-white/20 hover:text-white/40'}`}
                    >
@@ -640,9 +685,11 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                       exit={{ opacity: 0, y: -10 }}
                       className="flex justify-between px-2"
                     >
-                       <p className="text-[13px] font-chakra font-black flex items-center gap-2"><span className="text-green-500 uppercase text-[10px]">Win</span> <span className="text-white/20">—</span> 3 points</p>
-                       <p className="text-[13px] font-chakra font-black flex items-center gap-2"><span className="text-yellow-500 uppercase text-[10px]">Draw</span> <span className="text-white/20">—</span> 1 points</p>
-                       <p className="text-[13px] font-chakra font-black flex items-center gap-2"><span className="text-red-500 uppercase text-[10px]">Loss</span> <span className="text-white/20">—</span> 0 points</p>
+                       <p className="text-[13px] font-chakra font-black flex items-center gap-2"><span className="text-green-500 uppercase text-[10px]">Win</span> <span className="text-white/20">—</span> {isBasketball ? 2 : 3} points</p>
+                       {isBasketball
+                         ? <p className="text-[13px] font-chakra font-black flex items-center gap-2"><span className="text-yellow-500 uppercase text-[10px]">Draw</span> <span className="text-white/20">—</span> none (overtime)</p>
+                         : <p className="text-[13px] font-chakra font-black flex items-center gap-2"><span className="text-yellow-500 uppercase text-[10px]">Draw</span> <span className="text-white/20">—</span> 1 points</p>}
+                       <p className="text-[13px] font-chakra font-black flex items-center gap-2"><span className="text-red-500 uppercase text-[10px]">Loss</span> <span className="text-white/20">—</span> {isBasketball ? 1 : 0} points</p>
                     </motion.div>
                   )}
                   {pointSystem === 'Custom' && (
@@ -650,7 +697,7 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 10 }}
-                      className="grid grid-cols-3 gap-4"
+                      className={`grid ${isBasketball ? 'grid-cols-2' : 'grid-cols-3'} gap-4`}
                     >
                        <div className="space-y-2 group">
                           <label className="text-[10px] font-chakra font-black text-white/40 uppercase tracking-widest ml-1 group-focus-within:text-orange-500 transition-colors">Win</label>
@@ -664,6 +711,7 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                             />
                           </div>
                        </div>
+                       {!isBasketball && (
                        <div className="space-y-2 group">
                           <label className="text-[10px] font-chakra font-black text-white/40 uppercase tracking-widest ml-1 group-focus-within:text-orange-500 transition-colors">Draw</label>
                           <div className="bg-[#1C2032] border border-white/5 rounded-2xl h-14 flex items-center justify-center focus-within:border-orange-500/50 transition-all">
@@ -676,6 +724,7 @@ export function CreateTournamentModal({ onClose }: CreateTournamentProps) {
                             />
                           </div>
                        </div>
+                       )}
                        <div className="space-y-2 group">
                           <label className="text-[10px] font-chakra font-black text-white/40 uppercase tracking-widest ml-1 group-focus-within:text-orange-500 transition-colors">Loss</label>
                           <div className="bg-[#1C2032] border border-white/5 rounded-2xl h-14 flex items-center justify-center focus-within:border-orange-500/50 transition-all">

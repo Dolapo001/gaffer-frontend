@@ -15,6 +15,8 @@ import { ChevronLeft } from 'lucide-react'
 import { GoogleIcon } from '@/components/icons/GoogleIcon'
 import { useGoogleLogin } from '@react-oauth/google'
 import { useGoBack } from '@/hooks/useGoBack'
+import { afterAuthPath } from '@/lib/afterAuth'
+import Link from 'next/link'
 
 export default function SignUpPage() {
   const router = useRouter()
@@ -31,7 +33,7 @@ export default function SignUpPage() {
       try {
         await useAuthStore.getState().loginWithGoogle(tokenResponse.access_token)
         const currentRole = useAuthStore.getState().role
-        router.replace(currentRole === 'organization' ? '/admin' : '/app/dashboard')
+        router.replace(afterAuthPath(currentRole))
       } catch {
         // the store shows the reason above the form
       }
@@ -70,7 +72,7 @@ export default function SignUpPage() {
           lastRole: 'personal',
       })
 
-      router.replace('/app/dashboard')
+      router.replace(afterAuthPath('personal'))
     } catch {
       // Error displayed from store
     } finally {
@@ -83,7 +85,7 @@ export default function SignUpPage() {
       {/* Background Image */}
       <div className="absolute inset-0 z-0">
         <img
-          src="/images/hero-bg.jpg"
+          src="/images/hero-bg.webp"
           alt=""
           className="w-full h-full object-cover"
         />
@@ -199,7 +201,7 @@ export default function SignUpPage() {
           </form>
 
           {/* Footer */}
-          <div className="mt-12 text-center pb-8">
+          <div className="mt-12 text-center pb-2">
             <span className="text-white/40 font-chakra text-sm font-medium italic">Already have an account? </span>
             <button
               onClick={() => router.push('/auth/login')}
@@ -208,6 +210,11 @@ export default function SignUpPage() {
               Sign In
             </button>
           </div>
+          <p className="mt-6 pb-8 text-center text-white/40 font-chakra text-xs">
+            By continuing you agree to our{' '}
+            <Link href="/terms" className="underline hover:text-white/70">Terms</Link> and{' '}
+            <Link href="/privacy" className="whitespace-nowrap underline hover:text-white/70">Privacy Policy</Link>.
+          </p>
         </motion.div>
       </div>
     </div>

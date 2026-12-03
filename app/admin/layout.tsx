@@ -9,13 +9,14 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Home, Trophy, CalendarClock, Award, FileText, Users } from 'lucide-react'
 
 import { BottomNavbar } from '@/components/BottomNavbar'
+import { CompleteAccountPrompt } from '@/components/CompleteAccountPrompt'
 import { OrgStatusBanner } from '@/components/organization/OrgStatusBanner'
 
 const NAV_ITEMS = [
   { href: '/admin', icon: Home, label: 'Home' },
   { href: '/admin/tournaments', icon: Trophy, label: 'League' },
-  { href: '/admin/schedule', icon: CalendarClock, label: 'Schedule' },
-  { href: '/admin/organise', icon: Award, label: 'Organize' },
+  { href: '/admin/schedule', icon: CalendarClock, label: 'Matches' },
+  { href: '/admin/organise', icon: Award, label: 'Teams' },
   { href: '/admin/collaborators', icon: Users, label: 'Staff' },
   { href: '/admin/news', icon: FileText, label: 'News' },
 ]
@@ -36,7 +37,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   return (
-    <div className="min-h-screen bg-[#181928] flex flex-col overflow-x-hidden">
+    <div className="min-h-screen bg-[#181928] flex flex-col overflow-x-clip">
       <OrgStatusBanner />
       <ErrorBoundary>
         <motion.main
@@ -44,12 +45,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3 }}
           className="flex-1"
-          style={{ paddingBottom: 'calc(88px + env(safe-area-inset-bottom, 16px))' }}
+          style={{ paddingBottom: 'calc(128px + env(safe-area-inset-bottom, 16px))' }}
         >
           {children}
         </motion.main>
       </ErrorBoundary>
 
+      <CompleteAccountPrompt />
       <BottomNavbar items={NAV_ITEMS} id="admin-nav-bar" />
     </div>
   )

@@ -7,9 +7,11 @@ import { useAuthStore } from '@/store/authStore'
 import { useToast } from '@/store/toastStore'
 import { AccountUpgradeModal } from '../AccountUpgradeModal'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { listOrgs, deleteOrg } from '@/lib/services/org.service'
+import { listOrgs, deleteOrg, activeOrg } from '@/lib/services/org.service'
 import { updateProfile } from '@/lib/services/user.service'
 import { ConfirmDialog } from '../ConfirmDialog'
+import { getMyCoachTeams } from '@/lib/services/coach.service'
+import { getProfile } from '@/lib/services/user.service'
 
 // --- Custom Inline SVGs ---
 const CloseIcon = ({ className = "" }: { className?: string }) => (
@@ -61,6 +63,10 @@ export function OrganizationSidebar({ onClose }: OrganizationSidebarProps) {
 
   const { data: orgs } = useQuery({ queryKey: ['orgs'], queryFn: listOrgs, enabled: !!user })
   const org = orgs?.[0]
+  const { data: coachTeams } = useQuery({ queryKey: ['coach-teams'], queryFn: getMyCoachTeams, enabled: !!user, staleTime: 60_000, meta: { suppressGlobalError: true } })
+  const isCoach = (coachTeams ?? []).length > 0
+  // Only people who run an organisation switch between accounts. Everyone else is just a player.
+  const isOrganiser = !!(org || user?.isOrgActive || currentRole === 'organization')
 
   const deleteOrgMutation = useMutation({
     mutationFn: () => deleteOrg(org!._id),
@@ -77,9 +83,11 @@ export function OrganizationSidebar({ onClose }: OrganizationSidebarProps) {
       ? org.name
       : user?.fullName || user?.email?.split('@')[0] || 'Gaffer'
 
+  // The sign-in session doesn't carry the photo, so read it from the profile
+  const { data: profile } = useQuery({ queryKey: ['profile'], queryFn: getProfile, enabled: !!user, staleTime: 60_000, meta: { suppressGlobalError: true } })
   const displayImage = currentRole === 'organization' && org?.logoUrl
       ? org.logoUrl
-      : user?.avatarUrl || "https://api.dicebear.com/7.x/avataaars/svg?seed=Lucky"
+      : profile?.avatarUrl || user?.avatarUrl || "https://api.dicebear.com/7.x/avataaars/svg?seed=Lucky"
 
   const handleRoleSwitch = (role: 'personal' | 'organization') => {
     if (role === currentRole) {
@@ -177,10 +185,31 @@ export function OrganizationSidebar({ onClose }: OrganizationSidebarProps) {
             {displayName}
           </h3>
           <p className="text-[10px] font-bold text-[#FF8A00] uppercase tracking-widest mt-1 opacity-80">
-             {currentRole === 'organization' ? 'Admin / Manager' : 'Personal Account'}
+             {currentRole === 'organization' ? (org ? `${org.name}${org.myRole && org.myRole !== 'owner' ? ` · ${org.myRole}` : ''}` : 'Admin / Manager') : 'Personal Account'}
           </p>
         </div>
       </div>
+
+      {/* Someone on the staff of several organisations picks which one to work in */}
+      {currentRole === 'organization' && orgs && orgs.length > 1 && (
+        <div className="flex flex-col gap-2 mb-8 w-full relative z-10">
+          <h4 className="text-[10px] font-black tracking-widest text-white/30 uppercase mb-1 px-2">Organisation</h4>
+          {orgs.map((o) => (
+            <button
+              key={o._id}
+              onClick={() => { if (o._id !== org?._id) { activeOrg.set(o._id); window.location.assign('/admin') } else onClose() }}
+              aria-current={o._id === org?._id ? 'true' : undefined}
+              className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-left ${o._id === org?._id ? 'border-[#ff6b00]/50 bg-[#ff6b00]/10' : 'border-white/5 bg-[#1E2032]/50 hover:border-white/20'}`}
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-bold text-white truncate">{o.name}</span>
+                <span className="block text-[11px] text-white/40 capitalize">{o.myRole || 'member'}</span>
+              </span>
+              {o._id === org?._id && <span className="text-[11px] font-bold text-[#ff6b00] shrink-0">Current</span>}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Navigation Links */}
       <nav className="flex flex-col gap-3 mb-10 w-full relative z-10">
@@ -193,6 +222,15 @@ export function OrganizationSidebar({ onClose }: OrganizationSidebarProps) {
           <HomeIcon className="text-white/40 group-hover:text-[#ff6b00] transition-colors" />
           <span className="font-black text-sm text-white/70 group-hover:text-white uppercase tracking-wider">Dashboard</span>
         </button>
+        {isCoach && (
+          <button
+            onClick={() => { router.push('/coach'); onClose(); }}
+            className="flex items-center gap-4 px-5 py-3.5 rounded-2xl bg-[#ff6b00]/15 border border-[#ff6b00]/40 hover:bg-[#ff6b00]/25 group transition-all"
+          >
+            <UserIcon className="text-[#ff6b00]" />
+            <span className="font-black text-sm text-white uppercase tracking-wider">Coach mode</span>
+          </button>
+        )}
         <button
           onClick={() => { router.push(currentRole === 'personal' ? '/app/profile' : '/admin/profile'); onClose(); }}
           className="flex items-center gap-4 px-5 py-3.5 rounded-2xl bg-[#1E2032]/50 border border-white/5 hover:border-[#ff6b00]/30 hover:bg-[#ff6b00]/10 group transition-all"
@@ -209,7 +247,25 @@ export function OrganizationSidebar({ onClose }: OrganizationSidebarProps) {
         </button>
       </nav>
 
-      {/* Role Switcher Section */}
+      {/* Players who have never created an organisation: a single way in */}
+      {!isOrganiser && (
+        <div className="space-y-3 pt-6 border-t border-white/10 relative z-10 w-full mb-10">
+          <h4 className="text-[10px] font-black tracking-widest text-white/30 uppercase mb-2 px-2">Tournaments</h4>
+          <motion.button
+            whileTap={{ scale: 0.96 }}
+            onClick={() => { onClose(); router.push('/onboarding/organization') }}
+            className="w-full py-4 rounded-xl font-black text-sm text-center border border-transparent shadow-md bg-gradient-to-r from-[#FF8904] to-[#ff4d00] text-white"
+          >
+            Run a tournament
+          </motion.button>
+          <p className="text-[11px] text-white/40 px-2 leading-relaxed">
+            Set up an organisation to run your own league. We check it before you can publish.
+          </p>
+        </div>
+      )}
+
+      {/* Role Switcher Section (organisers only) */}
+      {isOrganiser && (
       <div className="space-y-3 pt-6 border-t border-white/10 relative z-10 w-full mb-10">
         <h4 className="text-[10px] font-black tracking-widest text-white/30 uppercase mb-2 px-2">Switch Account</h4>
 
@@ -245,6 +301,7 @@ export function OrganizationSidebar({ onClose }: OrganizationSidebarProps) {
           Organization Account
         </motion.button>
       </div>
+      )}
 
       {/* Delete Organisation */}
       {currentRole === 'organization' && org && (

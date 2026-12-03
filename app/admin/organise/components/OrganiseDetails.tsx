@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import { PictureField } from '@/components/PictureField'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ChevronLeft, ChevronUp, ChevronDown, Check, Plus, User, Trophy, Copy, Camera, X, Pencil, Trash2, ImageIcon, Mail, Link2 } from 'lucide-react'
 import type { Team, Group, Player } from '../types'
@@ -10,8 +11,18 @@ import { useUIStore } from '@/store/uiStore'
 import { Competition, removeCompetitionTeam } from '@/lib/services/competition.service'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { InvitePlayerModal } from '@/components/InvitePlayerModal'
+import { createCoachInvite } from '@/lib/services/coach.service'
+import { TeamCoachesPanel, teamCoachesKey } from '@/components/admin/TeamCoachesPanel'
+import { EditKitModal } from '@/components/admin/EditKitModal'
+import { useQueryClient } from '@tanstack/react-query'
+import { onThisSite } from '@/lib/siteLink'
+import { getErrorMessage } from '@/lib/api'
+import { duplicateNumbers } from '@/components/match/LineupEditor'
 
 const slugify = (text: string) => text.toLowerCase().trim().replace(/ /g, '-').replace(/[^\w-]+/g, '')
+
+/** Basketball positions (a team's sport decides which list the organiser sees) */
+const BASKETBALL_POSITIONS: [string, string][] = [['PG', 'Point guard'], ['SG', 'Shooting guard'], ['SF', 'Small forward'], ['PF', 'Power forward'], ['C', 'Center']]
 
 interface Props {
   selectedTeam: Team | null
@@ -37,8 +48,10 @@ interface Props {
   onDeleteTeam?: () => void
   onDeleteGroup?: () => void
   onUpdatePlayer?: (playerId: string, payload: any) => void
+  onRemovePlayer?: (playerId: string) => void
   orgName?: string
   orgLogoUrl?: string
+  orgId?: string
 }
 
 // ── Avatar helper ─────────────────────────────────────────────────────────────
@@ -89,16 +102,22 @@ export function OrganiseDetails({
   onDeleteTeam,
   onDeleteGroup,
   onUpdatePlayer,
+  onRemovePlayer,
   orgName,
   orgLogoUrl,
+  orgId,
 }: Props) {
   const toast = useToastStore()
+  const qc = useQueryClient()
+  const [showEditKit, setShowEditKit] = useState(false)
 
   const [showDeleteTeamConfirm, setShowDeleteTeamConfirm] = useState(false)
   const [showDeleteGroupConfirm, setShowDeleteGroupConfirm] = useState(false)
   const [showEditTeam, setShowEditTeam] = useState(false)
   const [editTeamName, setEditTeamName] = useState('')
   const [editMaxPlayers, setEditMaxPlayers] = useState(25)
+  const [editLogo, setEditLogo] = useState<string | null>(null)
+  const [coachInvite, setCoachInvite] = useState<{ open: boolean; email: string; busy: boolean; result: { link: string; email: string | null; emailed: boolean } | null }>({ open: false, email: '', busy: false, result: null })
   const [showPhotos, setShowPhotos] = useState(false)
   const [showInviteModal, setShowInviteModal] = useState(false)
   const [isGeneratingLink, setIsGeneratingLink] = useState(false)
@@ -126,11 +145,15 @@ export function OrganiseDetails({
   const teamPhotoInputRef = useRef<HTMLInputElement>(null)
   const displayHeading = selectedTeam?.name || selectedGroup?.name || 'Detail'
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null)
+  const [removeTarget, setRemoveTarget] = useState<Player | null>(null)
   const [editForm, setEditForm] = useState({ firstName: '', lastName: '', position: '', jerseyNumber: '', nationality: '' })
   const [tempPrice, setTempPrice] = useState('')
   const [showRecruitment, setShowRecruitment] = useState(false)
   const [isAddingPlayer, setIsAddingPlayer] = useState(false)
+  const isBasketballTeam = String((selectedTeamDetail as any)?.sport || (selectedTeam as any)?.sport || '').toLowerCase() === 'basketball'
   const [newPlayer, setNewPlayer] = useState({ firstName: '', lastName: '', position: 'FWD', role: 'player', jerseyNumber: '' })
+  // A basketball team starts the form on a basketball position
+  useEffect(() => { if (isBasketballTeam) setNewPlayer((p) => (['GK', 'DEF', 'MID', 'FWD'].includes(p.position) ? { ...p, position: 'PG' } : p)) }, [isBasketballTeam])
 
   // ── Photo state for "Add Player" modal ──────────────────────────────────────
   const [newPlayerPhoto, setNewPlayerPhoto] = useState<File | null>(null)
@@ -259,7 +282,7 @@ export function OrganiseDetails({
         {selectedTeam && (
           <div className="mt-3 w-10 h-10 rounded-full overflow-hidden bg-[#1a1b2a] border border-white/10 shadow-lg p-1.5 backdrop-blur-sm">
              <img
-               src={selectedTeam.logo || '/images/mc_logo.png'}
+               src={selectedTeam.logo || '/images/mc_logo.webp'}
                className="w-full h-full object-contain"
                alt=""
              />
@@ -301,7 +324,32 @@ export function OrganiseDetails({
               >
                 Copy Link
               </button>
+              <button
+                onClick={() => { if (selectedTeam) setCoachInvite({ open: true, email: '', busy: false, result: null }) }}
+                className="text-[10px] font-bold text-white/70 pr-1 hover:opacity-80 transition-opacity uppercase tracking-widest"
+              >
+                Invite Coach
+              </button>
+              <button
+                onClick={() => setShowEditKit(true)}
+                className="text-[10px] font-bold text-white/70 pr-1 hover:opacity-80 transition-opacity uppercase tracking-widest"
+              >
+                Edit Kit
+              </button>
             </div>
+
+            {showEditKit && (
+              <EditKitModal
+                teamId={selectedTeam.id}
+                teamName={selectedTeam.name}
+                current={selectedTeamDetail?.jersey}
+                orgId={orgId}
+                onClose={() => setShowEditKit(false)}
+              />
+            )}
+
+            {/* Who coaches this team, and invites still waiting: remove or withdraw either */}
+            <TeamCoachesPanel teamId={selectedTeam.id} teamName={selectedTeam.name} />
 
              {/* Recruitment Link */}
             <AnimatePresence>
@@ -359,6 +407,7 @@ export function OrganiseDetails({
                   onClick={() => {
                     setEditTeamName(selectedTeam?.name || '')
                     setEditMaxPlayers(selectedTeamDetail?.maxPlayers || (selectedTeam as any)?.maxPlayers || 25)
+                    setEditLogo((selectedTeamDetail as any)?.logoUrl || null)
                     setShowEditTeam(true)
                   }}
                   className="flex-1 flex items-center justify-center gap-1.5 h-10 bg-[#1C1E2B] border border-white/[0.03] rounded-xl text-white/40 hover:text-white hover:border-white/10 transition-all"
@@ -458,6 +507,20 @@ export function OrganiseDetails({
                </div>
             </div>
 
+            {/* Two players wearing the same number confuse lineups and the match page: say so, but don't block it */}
+            {(() => {
+              const dupes = duplicateNumbers(
+                players
+                  .filter((p) => p.role !== 'coach')
+                  .map((p) => ({ name: p.name, jerseyNumber: p.jerseyNumber === undefined || p.jerseyNumber === '' ? null : Number(p.jerseyNumber) })),
+              )
+              return dupes.length ? (
+                <p className="mx-2 rounded-2xl bg-white/[0.06] p-3 font-body text-[13px] leading-snug text-white/70">
+                  Shirt numbers used twice: {dupes.map((d) => `${d.number} (${d.names.join(', ')})`).join('; ')}. Tap a player to change their number.
+                </p>
+              ) : null
+            })()}
+
             {/* Player Roster */}
             {players.length > 0 ? (
               players.map((player) => (
@@ -531,6 +594,18 @@ export function OrganiseDetails({
       </div>
 
       <ConfirmDialog
+        open={!!removeTarget}
+        title="Remove player?"
+        message={`Remove ${removeTarget?.name ?? 'this player'} from ${selectedTeam?.name ?? 'the squad'}? Their past matches and stats stay on their profile. You can add them back later.`}
+        confirmLabel="Remove"
+        onConfirm={() => {
+          if (removeTarget) onRemovePlayer?.(removeTarget.id)
+          setRemoveTarget(null)
+        }}
+        onCancel={() => setRemoveTarget(null)}
+      />
+
+      <ConfirmDialog
         open={showDeleteTeamConfirm}
         title="Delete Team?"
         message={`This will permanently delete "${selectedTeam?.name}" and all its squad members, invites, and tournament registrations.`}
@@ -569,6 +644,57 @@ export function OrganiseDetails({
         onCancel={() => setDeletePhotoTarget(null)}
       />
 
+      {/* ── Invite Coach Modal ── */}
+      <AnimatePresence>
+        {coachInvite.open && selectedTeam && (
+          <div className="fixed inset-0 z-[110] flex items-center justify-center px-6">
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/80 backdrop-blur-[10px]" onClick={() => setCoachInvite((c) => ({ ...c, open: false }))} />
+            <motion.div initial={{ scale: 0.9, opacity: 0, y: 20 }} animate={{ scale: 1, opacity: 1, y: 0 }} exit={{ scale: 0.9, opacity: 0, y: 20 }}
+              className="relative w-full max-w-[360px] bg-[#1C1D2B] border border-white/10 rounded-[32px] shadow-2xl p-7 space-y-5">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold text-white/40 uppercase tracking-wider">Invite a coach for {selectedTeam.name}</p>
+                <button onClick={() => setCoachInvite((c) => ({ ...c, open: false }))} aria-label="Close" className="text-white/20 hover:text-white"><X size={16} /></button>
+              </div>
+              {!coachInvite.result ? (
+                <form
+                  className="space-y-4"
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    setCoachInvite((c) => ({ ...c, busy: true }))
+                    try {
+                      const r = await createCoachInvite(selectedTeam.id, coachInvite.email.trim())
+                      qc.invalidateQueries({ queryKey: teamCoachesKey(selectedTeam.id) })
+                      setCoachInvite((c) => ({ ...c, busy: false, result: { link: onThisSite(r.link), email: r.email, emailed: r.emailed } }))
+                    } catch (err) {
+                      setCoachInvite((c) => ({ ...c, busy: false }))
+                      toast.addToast(getErrorMessage(err), 'error')
+                    }
+                  }}
+                >
+                  <label className="block space-y-2">
+                    <span className="text-[9px] font-black text-white/30 uppercase tracking-[0.2em] ml-1">Coach&apos;s email (optional)</span>
+                    <input type="email" autoFocus value={coachInvite.email} onChange={(e) => setCoachInvite((c) => ({ ...c, email: e.target.value }))} placeholder="coach@example.com"
+                      className="w-full bg-[#11121C] border border-white/5 rounded-2xl py-3.5 px-4 text-[13px] font-bold text-white outline-none focus:border-gaffer-orange/30" />
+                  </label>
+                  <p className="text-xs text-white/40">Leave it empty to just get a link you can send on WhatsApp: the first person to open it becomes the coach. With an email, only that person can accept.</p>
+                  <button type="submit" disabled={coachInvite.busy} className="w-full h-12 rounded-2xl bg-gaffer-orange text-white font-black uppercase tracking-widest text-sm disabled:opacity-40">
+                    {coachInvite.busy ? 'Making link…' : coachInvite.email.trim() ? 'Send invite' : 'Get coach link'}
+                  </button>
+                </form>
+              ) : (
+                <div className="space-y-4">
+                  <p className="text-sm text-white/80">{!coachInvite.result.email ? 'Coach link ready. Send it to the coach.' : coachInvite.result.emailed ? `Invite emailed to ${coachInvite.result.email}.` : `Invite ready for ${coachInvite.result.email}. The email could not be sent, so send them the link yourself.`} It works once and lasts 14 days.</p>
+                  <button
+                    onClick={async () => { await navigator.clipboard.writeText(coachInvite.result!.link); toast.addToast('Invite link copied', 'success') }}
+                    className="w-full h-12 rounded-2xl bg-white/5 border border-white/10 text-white font-bold text-sm">Copy the link (to send on WhatsApp)</button>
+                  <button onClick={() => setCoachInvite((c) => ({ ...c, open: false }))} className="w-full h-11 text-white/50 text-sm">Done</button>
+                </div>
+              )}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* ── Edit Team Modal ── */}
       <AnimatePresence>
         {showEditTeam && (
@@ -588,6 +714,7 @@ export function OrganiseDetails({
                 <p className="text-[11px] font-bold text-white/40 uppercase tracking-wider">Edit Team</p>
                 <button onClick={() => setShowEditTeam(false)} className="text-white/20 hover:text-white"><X size={16} /></button>
               </div>
+              <PictureField orgId={orgId} value={editLogo} onChange={setEditLogo} label="Team logo" fallback={editTeamName.slice(0, 2).toUpperCase()} />
               <div className="space-y-2">
                 <label className="text-[9px] font-black text-white/30 uppercase tracking-[0.2em] ml-1">Team Name</label>
                 <input
@@ -612,7 +739,7 @@ export function OrganiseDetails({
               <button
                 onClick={() => {
                   if (!editTeamName.trim()) return
-                  onUpdateTeam?.({ name: editTeamName.trim(), maxPlayers: editMaxPlayers || 25 })
+                  onUpdateTeam?.({ name: editTeamName.trim(), maxPlayers: editMaxPlayers || 25, ...(editLogo !== ((selectedTeamDetail as any)?.logoUrl || null) ? { logoUrl: editLogo || '' } : {}) })
                   setShowEditTeam(false)
                 }}
                 disabled={!editTeamName.trim()}
@@ -715,10 +842,16 @@ export function OrganiseDetails({
                           onChange={e => setEditForm(f => ({ ...f, position: e.target.value }))}
                           className="w-full bg-[#11121C] border border-white/5 rounded-2xl py-3 px-4 text-[11px] font-black uppercase text-white outline-none focus:border-gaffer-orange/30 cursor-pointer"
                         >
-                          <option value="GK">GK</option>
-                          <option value="DEF">DEF</option>
-                          <option value="MID">MID</option>
-                          <option value="FWD">FWD</option>
+                          {isBasketballTeam ? (
+                            BASKETBALL_POSITIONS.map(([v]) => <option key={v} value={v}>{v}</option>)
+                          ) : (
+                            <>
+                              <option value="GK">GK</option>
+                              <option value="DEF">DEF</option>
+                              <option value="MID">MID</option>
+                              <option value="FWD">FWD</option>
+                            </>
+                          )}
                         </select>
                       </div>
                       <div className="flex-1 space-y-2">
@@ -787,6 +920,14 @@ export function OrganiseDetails({
                   >
                     Save Changes
                   </button>
+                  {onRemovePlayer && (
+                    <button
+                      onClick={() => { setRemoveTarget(editingPlayer); setEditingPlayer(null) }}
+                      className="w-full h-12 rounded-[18px] border border-red-500/30 text-red-400 font-bold text-xs uppercase tracking-[0.2em] hover:bg-red-500/10 transition-all"
+                    >
+                      Remove from squad
+                    </button>
+                  )}
                 </div>
              </motion.div>
           </div>
@@ -898,12 +1039,18 @@ export function OrganiseDetails({
                             onChange={e => setNewPlayer({...newPlayer, position: e.target.value})}
                             className="w-full bg-[#11121C] border border-white/5 rounded-2xl py-3 px-4 text-[11px] font-black uppercase text-white outline-none focus:border-gaffer-orange/30 cursor-pointer"
                           >
-                            <option value="GK">Goalkeeper</option>
-                            <option value="DEF">Defender</option>
-                            <option value="MID">Midfielder</option>
-                            <option value="FWD">Forward</option>
-                            <option value="DEF">Center-Back</option>
-                            <option value="DEF">Full-Back</option>
+                            {isBasketballTeam ? (
+                              BASKETBALL_POSITIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)
+                            ) : (
+                              <>
+                                <option value="GK">Goalkeeper</option>
+                                <option value="DEF">Defender</option>
+                                <option value="MID">Midfielder</option>
+                                <option value="FWD">Forward</option>
+                                <option value="DEF">Center-Back</option>
+                                <option value="DEF">Full-Back</option>
+                              </>
+                            )}
                           </select>
                         </div>
                         <div className="space-y-2">

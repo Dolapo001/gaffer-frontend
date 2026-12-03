@@ -15,6 +15,8 @@ import { getErrorMessage } from '@/lib/api'
 import { GoogleIcon } from '@/components/icons/GoogleIcon'
 import { useGoogleLogin } from '@react-oauth/google'
 import { useGoBack } from '@/hooks/useGoBack'
+import { afterAuthPath } from '@/lib/afterAuth'
+import Link from 'next/link'
 
 export default function LoginPage() {
   const router = useRouter()
@@ -31,7 +33,7 @@ export default function LoginPage() {
       try {
         await loginWithGoogle(tokenResponse.access_token)
         const { role } = useAuthStore.getState()
-        router.replace(role === 'organization' ? '/admin' : '/app/dashboard')
+        router.replace(afterAuthPath(role))
       } catch {
         // the store shows the reason above the form
       }
@@ -57,7 +59,7 @@ export default function LoginPage() {
     try {
       await login(data.email, data.password)
       const { role } = useAuthStore.getState()
-      router.replace(role === 'organization' ? '/admin' : '/app/dashboard')
+      router.replace(afterAuthPath(role))
     } catch {
       // Error is displayed from store
     } finally {
@@ -73,7 +75,7 @@ export default function LoginPage() {
       {/* Background Image */}
       <div className="absolute inset-0 z-0">
         <img
-          src="/images/hero-bg.jpg"
+          src="/images/hero-bg.webp"
           alt=""
           className="w-full h-full object-cover"
         />
@@ -185,7 +187,7 @@ export default function LoginPage() {
           </form>
 
           {/* Footer */}
-          <div className="mt-12 text-center pb-8">
+          <div className="mt-12 text-center pb-2">
             <span className="text-white/40 font-chakra text-sm font-medium">Don&apos;t have an account? </span>
             <button
               onClick={() => router.push('/onboarding/role-select')}
@@ -194,6 +196,11 @@ export default function LoginPage() {
               Sign Up
             </button>
           </div>
+          <p className="mt-6 pb-8 text-center text-white/40 font-chakra text-xs">
+            By continuing you agree to our{' '}
+            <Link href="/terms" className="underline hover:text-white/70">Terms</Link> and{' '}
+            <Link href="/privacy" className="whitespace-nowrap underline hover:text-white/70">Privacy Policy</Link>.
+          </p>
         </motion.div>
       </div>
     </div>

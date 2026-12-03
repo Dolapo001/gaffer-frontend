@@ -1,7 +1,8 @@
 'use client'
 
 import { slotLayout, zonesFromString } from '@/lib/lineupFormation'
-import { useState, useMemo } from 'react'
+import { track } from '@/lib/analytics'
+import { useState, useMemo, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -21,14 +22,28 @@ import { useToastStore } from '@/store/toastStore'
 import { useAuthStore } from '@/store/authStore'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { CommentaryIcon } from '@/components/CommentaryIcon'
-import { MatchLineupPitch, type TeamLineupData, type LineupPlayer } from '@/components/match/MatchLineupPitch'
+import { type TeamLineupData, type LineupPlayer } from '@/components/match/MatchLineupPitch'
+import { LineupBoard } from '@/components/match/LineupBoard'
+import { MatchHeader } from '@/components/match/MatchHeader'
+import { MatchDetailsTab } from '@/components/match/MatchDetailsTab'
+import { BasketballMatchView } from '@/components/basketball/BasketballMatchView'
+import { MatchStatsTab } from '@/components/match/MatchStatsTab'
+import { StandingsTables } from '@/components/league/StandingsTables'
+
+type MatchTab = 'details' | 'commentary' | 'lineup' | 'stats' | 'standings'
+const TAB_LABEL: Record<MatchTab, string> = { details: 'Details', commentary: 'Commentary', lineup: 'Lineups', stats: 'Statistics', standings: 'Standings' }
+/** Statistics only shows in tournaments that record match stats */
+function tabsFor(fixture: any): MatchTab[] {
+  const stats = Boolean(fixture?.competitionId?.statsSettings?.enabled)
+  return ['details', 'commentary', 'lineup', ...(stats ? (['stats'] as const) : []), 'standings']
+}
 
 export default function MatchCenterPage() {
   const router = useRouter()
   const goBack = useGoBack('/app/league')
   const params = useParams()
   const matchId = params.matchId as string
-  const [activeTab, setActiveTab] = useState<'lineup' | 'commentary'>('commentary')
+  const [activeTab, setActiveTab] = useState<MatchTab>('details')
   const [lineupTeam, setLineupTeam] = useState<'home' | 'away'>('home')
   const qc = useQueryClient()
   const toast = useToastStore()
@@ -44,6 +59,7 @@ export default function MatchCenterPage() {
 
   // Score, status and commentary update live without a reload
   useLiveMatch(matchId)
+  useEffect(() => { track('match_viewed') }, [matchId])
 
   const { data: allEvents, isLoading: isEventsLoading } = useQuery({
     queryKey: ['match-events', matchId],
@@ -89,7 +105,7 @@ export default function MatchCenterPage() {
   
   const getScorerName = (g: MatchEvent): string => {
     if (g.playerId && typeof g.playerId === 'object') {
-      return g.playerId.lastName || g.playerId.firstName || `#${(g.playerId as any).jerseyNumber}` || 'Unknown'
+      return (g.playerId as any).displayName?.trim() || g.playerId.lastName || g.playerId.firstName || `#${(g.playerId as any).jerseyNumber}` || 'Unknown'
     }
     return 'Unknown'
   }
@@ -108,6 +124,10 @@ export default function MatchCenterPage() {
 
   if (isLoading) return <LoadingSpinner />
   if (!fixture) return <NotFound router={router} />
+  // Basketball games have their own page: quarters, the game clock and the box score
+  if (String((fixture as any).competitionId?.sport || '').toLowerCase() === 'basketball') {
+    return <BasketballMatchView matchId={matchId} fixture={fixture} onBack={goBack} />
+  }
 
   const isCompleted = fixture.status === 'completed'
   const isLive = fixture.status === 'live'
@@ -121,124 +141,71 @@ export default function MatchCenterPage() {
     : { name: 'Away', shortName: 'AWY', logoUrl: null }
 
   return (
-    <div className="min-h-screen bg-[#10111d] text-white pb-10">
-      {/* Header */}
-      <header className="px-6 pt-12 pb-4 flex items-center justify-between sticky top-0 bg-[#10111d] z-50">
-        <button onClick={goBack} className="text-white p-1">
-          <ChevronLeft size={28} />
-        </button>
-        <h1 className="text-[18px] font-bold tracking-tight">
-          {isCompleted ? 'Final Score' : isLive ? 'Live Match' : 'Match Schedule'}
-        </h1>
-        {/* Follow match — POST/DELETE /notifications/follow/match/:matchId */}
-        <button
-          onClick={() => followMutation.mutate()}
-          disabled={followMutation.isPending}
-          className="p-1 transition-colors disabled:opacity-40"
-          aria-label={isFollowing ? 'Unfollow match' : 'Follow match'}
-        >
-          {isFollowing
-            ? <Bell size={20} className="text-gaffer-orange" fill="currentColor" />
-            : <BellOff size={20} className="text-white/40 hover:text-white" />
-          }
-        </button>
-      </header>
-
-      {/* Score Section */}
-      <section className="mt-4 px-6 mb-10 flex flex-col items-center">
-         <span className={`text-[13px] font-black uppercase tracking-widest mb-8 ${isCompleted ? 'text-[#00D1FF]' : 'text-red-500 font-black'}`}>
-            {isCompleted ? 'Full Time' : 'Live'}
-         </span>
-
-         <div className="flex items-center justify-between w-full max-w-[340px] px-2 mb-8">
-            <div className="flex flex-col items-center gap-3 w-[100px]">
-               <div className="w-16 h-16 flex items-center justify-center bg-white/5 rounded-full p-2">
-                  {homeTeam.logoUrl ? (
-                    <img src={getImageUrl(homeTeam.logoUrl)} alt="" className="w-full h-full object-contain" />
-                  ) : (
-                    <div className="text-white/20 font-black text-xl">{homeTeam.name[0]}</div>
-                  )}
-               </div>
-               <span className="text-white text-[12px] font-black uppercase tracking-wider text-center line-clamp-1">{homeTeam.shortName || homeTeam.name}</span>
-            </div>
-
-            <div className="flex items-center gap-4">
-               <span className="text-[48px] font-black italic tracking-tighter leading-none">{fixture.score?.home ?? 0}</span>
-               <span className="text-[32px] font-black italic tracking-widest text-white/10">-</span>
-               <span className="text-[48px] font-black italic tracking-tighter leading-none">{fixture.score?.away ?? 0}</span>
-            </div>
-
-            <div className="flex flex-col items-center gap-3 w-[100px]">
-               <div className="w-16 h-16 flex items-center justify-center bg-white/5 rounded-full p-2">
-                  {awayTeam.logoUrl ? (
-                    <img src={getImageUrl(awayTeam.logoUrl)} alt="" className="w-full h-full object-contain" />
-                  ) : (
-                    <div className="text-white/20 font-black text-xl">{awayTeam.name[0]}</div>
-                  )}
-               </div>
-               <span className="text-white text-[12px] font-black uppercase tracking-wider text-center line-clamp-1">{awayTeam.shortName || awayTeam.name}</span>
-            </div>
-         </div>
-
-         {/* Extra time / penalties */}
-         {(phaseLabel(fixture as any) || penaltiesSuffix(fixture as any)) && (
-            <div className="-mt-4 mb-4 text-center space-y-1">
-               {phaseLabel(fixture as any) && <p className="text-[11px] font-black uppercase tracking-[0.2em] text-orange-400 animate-pulse">{phaseLabel(fixture as any)}</p>}
-               {penaltiesSuffix(fixture as any) && <p className="text-[12px] font-bold uppercase tracking-widest text-white/60">{penaltiesSuffix(fixture as any)}</p>}
-            </div>
-         )}
-
-         {/* Scorers List */}
-         <div className="w-full max-w-[350px] flex justify-between px-2 opacity-80 min-h-[40px]">
-            <div className="flex flex-col gap-1">
-               {scorers.home.map((s: any, i: number) => (
-                  <span key={i} className="text-[11px] font-bold text-white/80 uppercase">{s.name} {s.minute}</span>
-               ))}
-            </div>
-            <div className="flex flex-col gap-1 items-end">
-               {scorers.away.map((s: any, i: number) => (
-                  <span key={i} className="text-[11px] font-bold text-white/80 uppercase">{s.name} {s.minute}</span>
-               ))}
-            </div>
-         </div>
-      </section>
+    <div className="min-h-screen bg-[#10111d] text-white pb-6">
+      <MatchHeader
+        home={{ name: homeTeam.name, shortName: homeTeam.shortName, logoUrl: homeTeam.logoUrl }}
+        away={{ name: awayTeam.name, shortName: awayTeam.shortName, logoUrl: awayTeam.logoUrl }}
+        score={{ home: fixture.score?.home ?? 0, away: fixture.score?.away ?? 0 }}
+        status={fixture.status}
+        phase={(fixture as any).phase}
+        kickoffAt={(fixture as any).kickoffAt}
+        penalties={penaltiesSuffix(fixture as any) || undefined}
+        scorers={scorers}
+        isFollowing={isFollowing}
+        followPending={followMutation.isPending}
+        onFollow={() => followMutation.mutate()}
+        onBack={goBack}
+        tabs={
+          <div className="no-scrollbar flex overflow-x-auto border-b border-white/[0.08] px-2" role="tablist">
+            {tabsFor(fixture).map((tab) => (
+              <button
+                key={tab}
+                role="tab"
+                aria-selected={activeTab === tab}
+                onClick={() => setActiveTab(tab)}
+                className={`relative shrink-0 px-4 py-3.5 text-[14px] font-semibold transition-colors ${activeTab === tab ? 'text-white' : 'text-white/45'}`}
+              >
+                {TAB_LABEL[tab]}
+                {activeTab === tab && <motion.div layoutId="matchTab" className="absolute bottom-[-1px] left-3 right-3 h-[3px] rounded-t bg-gaffer-orange" />}
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       {/* Penalty shootout, kick by kick */}
       {((fixture as any).phase === 'penalties' || (fixture as any).decidedBy === 'penalties') && (
-         <div className="px-6 mb-6"><ShootoutView fixture={fixture as any} /></div>
+         <div className="px-4 pt-4"><ShootoutView fixture={fixture as any} /></div>
       )}
 
-      {/* Tabs */}
-      <div className="px-6 mb-6">
-         <div className="flex border-b border-white/5 relative">
-            {(['lineup', 'commentary'] as const).map((tab) => (
-               <button
-                  key={tab}
-                  onClick={() => setActiveTab(tab)}
-                  className={`flex-1 py-3 text-[14px] font-black uppercase tracking-[0.2em] relative transition-colors ${activeTab === tab ? 'text-white' : 'text-white/30'}`}
-               >
-                  {tab === 'lineup' ? 'Line-up' : 'Commentary'}
-                  {activeTab === tab && (
-                     <motion.div 
-                        layoutId="matchTab"
-                        className="absolute bottom-[-1px] left-0 right-0 h-[3px] bg-gaffer-orange z-10"
-                     />
-                  )}
-               </button>
-            ))}
-         </div>
-      </div>
+      <div className="h-4" />
 
       {/* Tab Content */}
-      <div className="px-4">
+      <div className="px-3">
          <AnimatePresence mode="wait">
-            {activeTab === 'lineup' ? (
+            {activeTab === 'details' ? (
+               <motion.div key="details" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                  <MatchDetailsTab fixture={fixture} events={events} lineups={lineupsData} matchId={matchId} />
+               </motion.div>
+            ) : activeTab === 'stats' ? (
+               <motion.div key="stats" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                  <MatchStatsTab matchId={matchId} fixture={fixture} />
+               </motion.div>
+            ) : activeTab === 'standings' ? (
+               <motion.div key="standings" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                  <StandingsTables
+                     leagueId={String((fixture as any).competitionId?._id || (fixture as any).competitionId || '')}
+                     onlyTeamIds={[String((fixture as any).homeTeamId?._id || ''), String((fixture as any).awayTeamId?._id || '')]}
+                     showFollow={false}
+                  />
+               </motion.div>
+            ) : activeTab === 'lineup' ? (
                <motion.div
                   key="lineup"
                   initial={{ opacity: 0, scale: 0.98 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.98 }}
-                  className="flex flex-col gap-4 px-1"
+                  className="flex flex-col gap-4"
                >
                   {(() => {
                      // Resolve Home & Away Lineups safely
@@ -277,19 +244,20 @@ export default function MatchCenterPage() {
                            const p = (item.playerId && typeof item.playerId === 'object') ? item.playerId : (item.player && typeof item.player === 'object') ? item.player : (typeof item.playerId === 'string' ? { _id: item.playerId, name: item.playerName } : item)
                            const firstName = p?.firstName || ''
                            const lastName = p?.lastName || ''
-                           const fullName = (firstName + ' ' + lastName).trim() || item.playerName || p?.name || `Player ${idx + 1}`
+                           const nickname = (p?.displayName || '').trim()
+                           const fullName = nickname || (firstName + ' ' + lastName).trim() || item.playerName || p?.name || `Player ${idx + 1}`
                            const pid = p?._id || p?.id || (typeof item.playerId === 'string' ? item.playerId : null)
                            const slot = pid ? slotMap.get(String(pid)) : null
 
-                           const isRed = events.some((e: any) => (e.type === 'red_card' || (e.metadata as any)?.isSecondYellow) && (typeof e.playerId === 'object' ? e.playerId?._id === pid : e.playerId === pid))
-                           const isYellow = events.some((e: any) => e.type === 'yellow_card' && (typeof e.playerId === 'object' ? e.playerId?._id === pid : e.playerId === pid))
-                           const isSubbed = events.some((e: any) => e.type === 'substitution' && (e.playerInId === pid || e.playerOutId === pid))
+                           const isRed = events.some((e: any) => cardColour(e) === 'red' && (typeof e.playerId === 'object' ? e.playerId?._id === pid : e.playerId === pid))
+                           const isYellow = events.some((e: any) => cardColour(e) === 'yellow' && (typeof e.playerId === 'object' ? e.playerId?._id === pid : e.playerId === pid))
+                           const isSubbed = events.some((e: any) => ['sub', 'substitution'].includes(e.type) && ([e.playerInId, e.playerOutId].some((x: any) => (typeof x === 'object' && x ? String(x._id) : String(x)) === String(pid))))
 
                            const itemRating = slot?.rating != null ? slot.rating : (item.rating != null ? item.rating : (p?.rating != null ? p?.rating : (item.stats?.rating ?? undefined)))
 
                            return {
                               id: pid || `p-${idx}`,
-                              name: lastName || firstName || fullName.split(' ')[0],
+                              name: nickname || lastName || firstName || fullName.split(' ')[0],
                               jerseyNumber: item.jerseyNumber || p?.jerseyNumber || slot?.jerseyNumber || idx + 1,
                               position: item.position || p?.position || slot?.position || item.role || 'MID',
                               rating: itemRating,
@@ -298,6 +266,10 @@ export default function MatchCenterPage() {
                               isCaptain: item.isCaptain || p?.isCaptain || false,
                               isSubstituted: isSubbed,
                               photoUrl: p?.photoUrl || p?.photo,
+                              firstName,
+                              lastName,
+                              displayName: nickname,
+                              fullName: (firstName + ' ' + lastName).trim() || fullName,
                            }
                         })
                      }
@@ -313,6 +285,8 @@ export default function MatchCenterPage() {
                      const awayBench    = mapPlayers(awayLineupObj?.bench || [], awaySlotsList)
 
                      const homeTeamData: TeamLineupData = {
+                        teamId: String(homeIdStr),
+                        coach: homeLineupObj?.coach ?? null,
                         teamName: homeTeam.name,
                         shortName: homeTeam.shortName || homeTeam.name,
                         logoUrl: homeTeam.logoUrl || undefined,
@@ -323,6 +297,8 @@ export default function MatchCenterPage() {
                      }
 
                      const awayTeamData: TeamLineupData = {
+                        teamId: String(awayIdStr),
+                        coach: awayLineupObj?.coach ?? null,
                         teamName: awayTeam.name,
                         shortName: awayTeam.shortName || awayTeam.name,
                         logoUrl: awayTeam.logoUrl || undefined,
@@ -333,10 +309,10 @@ export default function MatchCenterPage() {
                      }
 
                      return (
-                        <MatchLineupPitch
-                           homeTeam={homeTeamData}
-                           awayTeam={awayTeamData}
-                           matchEvents={events}
+                        <LineupBoard
+                           home={homeTeamData}
+                           away={awayTeamData}
+                           events={events}
                            isLive={['live', 'halftime'].includes(fixture.status)}
                         />
                      )
@@ -372,6 +348,16 @@ export default function MatchCenterPage() {
       </div>
     </div>
   )
+}
+
+/** The match feed calls every booking "card"; the colour is only in the wording. */
+function cardColour(e: any): 'yellow' | 'red' | null {
+   const t = String(e.rawType || e.type || '').toLowerCase()
+   if (t === 'red_card' || e.metadata?.isSecondYellow) return 'red'
+   if (t === 'yellow_card') return 'yellow'
+   if (t !== 'card') return null
+   const text = String(e.commentaryText || e.description || e.text || '').toLowerCase()
+   return /red card|second yellow|sent off/.test(text) ? 'red' : 'yellow'
 }
 
 function CommentaryCard({ event, matchId }: { event: MatchEvent; matchId: string }) {
@@ -464,7 +450,7 @@ function playerLabel(p: any): { name: string; initial: string } {
    if (!p) return { name: '—', initial: '?' }
    // Handle different object structures
    const player = p.playerId && typeof p.playerId === 'object' ? p.playerId : p
-   const last = player.lastName || player.firstName || p.playerName || '—'
+   const last = (player.displayName || '').trim() || player.lastName || player.firstName || p.playerName || '—'
    const jersey = player.jerseyNumber || p.jerseyNumber || null
    
    return {

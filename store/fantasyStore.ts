@@ -14,6 +14,7 @@ import {
 } from '@/lib/services/fantasy.service'
 import type { ChipType } from '@/lib/services/chip.service'
 import { STANDARD_RULES, whyIllegalStartingTeam, countByPosition, type SquadRules } from '@/lib/squadRules'
+import { useToastStore } from '@/store/toastStore'
 
 interface FantasyState {
   // Competition context
@@ -41,6 +42,9 @@ interface FantasyState {
 
   // Onboarding flow flags
   hasSeenWelcome: boolean
+  /** Who has been through the Get started page on this device. Survives sign-outs: only the person's own choice sets it. */
+  welcomeSeenBy: string[]
+  markWelcomeSeen: (userId: string) => void
   hasCreatedTeam: boolean
   hasOrganizedBench: boolean
   hasNamedTeam: boolean
@@ -97,6 +101,31 @@ export function withArmbandsOnPitch(players: FantasySquadPlayer[]): FantasySquad
   })
 }
 
+/**
+ * Gives a player the captain's or vice-captain's armband and leaves the other armband where the manager put it.
+ * If the player already wears the other armband, the two swap (as in Fantasy Premier League): making your vice the
+ * captain turns your old captain into the vice, and the other way round.
+ * Returns the captain and vice ids to save, and the players with the armbands moved.
+ */
+export function giveArmband(players: FantasySquadPlayer[], playerId: string, role: 'captain' | 'vice') {
+  const captainId = players.find((p) => p.isCaptain)?.id ?? null
+  const viceId = players.find((p) => p.isViceCaptain)?.id ?? null
+  let nextCaptain = captainId
+  let nextVice = viceId
+  if (role === 'captain') {
+    if (playerId === viceId) nextVice = captainId
+    nextCaptain = playerId
+  } else {
+    if (playerId === captainId) nextCaptain = viceId
+    nextVice = playerId
+  }
+  return {
+    captainId: nextCaptain,
+    viceCaptainId: nextVice,
+    players: players.map((p) => ({ ...p, isCaptain: p.id === nextCaptain, isViceCaptain: p.id === nextVice })),
+  }
+}
+
 export const useFantasyStore = create<FantasyState>()(
   persist(
     (set, get) => ({
@@ -115,6 +144,8 @@ export const useFantasyStore = create<FantasyState>()(
       saveError: null,
       substituteError: null,
       hasSeenWelcome: false,
+      welcomeSeenBy: [],
+      markWelcomeSeen: (userId) => set((s) => (s.welcomeSeenBy.includes(userId) ? s : { welcomeSeenBy: [...s.welcomeSeenBy, userId] })),
       hasCreatedTeam: false,
       hasOrganizedBench: false,
       hasNamedTeam: false,
@@ -227,10 +258,17 @@ export const useFantasyStore = create<FantasyState>()(
           let viceCaptain = state.players.find((p) => p.isViceCaptain)
 
           // Auto-assign captain and vice-captain by price if not set
+          const hadCaptain = !!captain
+          const hadVice = !!viceCaptain
           if (!captain || !viceCaptain) {
             const sorted = [...pitchPlayers].sort((a, b) => (b.price ?? 0) - (a.price ?? 0))
             captain = captain ?? sorted[0]
             viceCaptain = viceCaptain ?? sorted.find((p) => p.id !== captain?.id)
+            if (captain && viceCaptain) {
+              // Say so, rather than handing out armbands quietly
+              const picked = [hadCaptain ? null : `${captain.name} captain`, hadVice ? null : `${viceCaptain.name} vice-captain`].filter(Boolean).join(' and ')
+              useToastStore.getState().addToast(`We've made ${picked}. Tap a player to change.`, 'info')
+            }
             if (captain || viceCaptain) {
               set({
                 players: state.players.map((p) => ({
@@ -363,6 +401,7 @@ export const useFantasyStore = create<FantasyState>()(
         activeChipType: state.activeChipType,
         substitutingOutId: state.substitutingOutId,
         hasSeenWelcome: state.hasSeenWelcome,
+        welcomeSeenBy: state.welcomeSeenBy,
         hasCreatedTeam: state.hasCreatedTeam,
         hasOrganizedBench: state.hasOrganizedBench,
         hasNamedTeam: state.hasNamedTeam,

@@ -1,12 +1,13 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
-import { startMatch, cancelLive, deleteFixture, teamsWithoutApprovedLineup, penaltiesSuffix } from '@/lib/services/fixture.service'
+import { startMatch, cancelLive, teamsWithoutApprovedLineup, penaltiesSuffix } from '@/lib/services/fixture.service'
+import { DeleteMatchDialog } from '@/components/admin/DeleteMatchDialog'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useToast } from '@/store/toastStore'
+import { formatShortDate } from '@/lib/dates'
 
 interface AdminFixtureRowProps {
   fixture: any
@@ -31,34 +32,31 @@ export function AdminFixtureRow({ fixture, onClick }: AdminFixtureRowProps) {
   const home = fixture.homeTeamId && typeof fixture.homeTeamId === 'object' ? fixture.homeTeamId : { name: 'Home' }
   const away = fixture.awayTeamId && typeof fixture.awayTeamId === 'object' ? fixture.awayTeamId : { name: 'Away' }
   const kickoff = fixture.kickoffAt ? new Date(fixture.kickoffAt) : new Date()
-  const dateLabel = kickoff.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' })
+  const dateLabel = formatShortDate(kickoff)
   const time = kickoff.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
+
+  // The server may still refuse when a lineup is missing; show the same choice
+  const missingFrom = (err: any): string[] | null =>
+    err?.code === 'LINEUPS_MISSING' ? ((err.details?.missing ?? []) as { name: string }[]).map((t) => t.name) : null
+
   const toggleMutation = useMutation({
-    mutationFn: (next: boolean) => (next ? startMatch(fixture._id) : cancelLive(fixture._id)),
-    onSuccess: (_, next) => {
+    mutationFn: ({ next, force }: { next: boolean; force?: boolean }) => (next ? startMatch(fixture._id, force) : cancelLive(fixture._id)),
+    onSuccess: (_, { next }) => {
       qc.invalidateQueries({ queryKey: ['fixtures'] })
       addToast(next ? 'Match is now LIVE!' : 'Match set back to scheduled.', 'success')
     },
     onError: (err: any) => {
       setLive((v) => !v)
+      const missing = missingFrom(err)
+      if (missing) return setMissingLineups(missing)
       addToast(err?.message || 'Failed to update match status', 'error')
     },
   })
 
-  const deleteMutation = useMutation({
-    mutationFn: () => deleteFixture(fixture._id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['fixtures'] })
-      addToast('Fixture deleted.', 'success')
-      setShowDeleteConfirm(false)
-    },
-    onError: (err: any) => addToast(err?.message || 'Failed to delete fixture', 'error'),
-  })
-
-  const goLive = (next: boolean) => {
+  const goLive = (next: boolean, force = false) => {
     setLive(next)
-    toggleMutation.mutate(next)
+    toggleMutation.mutate({ next, force })
   }
 
   const handleToggle = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -129,51 +127,22 @@ export function AdminFixtureRow({ fixture, onClick }: AdminFixtureRowProps) {
 
       <ConfirmDialog
         open={!!missingLineups}
-        title="No confirmed lineup"
-        message={`No confirmed lineup for ${(missingLineups ?? []).join(' and ')}. Fantasy appearance and clean-sheet points can't be calculated without one. Start anyway?`}
+        title="No starting lineup"
+        message={`${(missingLineups ?? []).join(' and ')} ${(missingLineups ?? []).length > 1 ? 'have' : 'has'} no starting lineup. Pick it for them, or start anyway (Fantasy appearance and clean-sheet points can't be worked out without one).`}
         cancelLabel="Add lineup"
         confirmLabel="Start anyway"
         onCancel={() => { setMissingLineups(null); onClick() }}
         onDismiss={() => setMissingLineups(null)}
-        onConfirm={() => { setMissingLineups(null); goLive(true) }}
+        onConfirm={() => { setMissingLineups(null); goLive(true, true) }}
       />
 
-      <AnimatePresence>
-        {showDeleteConfirm && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[200] flex items-center justify-center px-6"
-            onClick={() => setShowDeleteConfirm(false)}
-          >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              onClick={(e) => e.stopPropagation()}
-              className="bg-gaffer-card border border-gaffer-border rounded-2xl p-6 w-full max-w-sm space-y-4"
-            >
-              <h3 className="font-chakra font-black text-white text-lg uppercase tracking-tight">Delete Fixture?</h3>
-              <p className="text-gaffer-muted text-sm">
-                Are you sure you want to delete <span className="text-white font-bold">{home.name} vs {away.name}</span>? This action cannot be undone.
-              </p>
-              <div className="flex gap-3 pt-2">
-                <button onClick={() => setShowDeleteConfirm(false)} className="flex-1 py-3 rounded-xl border border-gaffer-border text-gaffer-muted font-bold text-sm uppercase hover:bg-white/5 transition-colors">
-                  Cancel
-                </button>
-                <button
-                  onClick={() => deleteMutation.mutate()}
-                  disabled={deleteMutation.isPending}
-                  className="flex-1 py-3 rounded-xl bg-red-600 text-white font-bold text-sm uppercase hover:bg-red-500 transition-colors disabled:opacity-50"
-                >
-                  {deleteMutation.isPending ? 'Deleting…' : 'Delete'}
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {showDeleteConfirm && (
+        <DeleteMatchDialog
+          fixtureId={fixture._id}
+          onClose={() => setShowDeleteConfirm(false)}
+          onDeleted={(message) => addToast(message, 'success')}
+        />
+      )}
     </>
   )
 }

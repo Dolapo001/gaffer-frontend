@@ -9,12 +9,15 @@ import {
 import { useRouter } from 'next/navigation'
 import { GradientButton } from '@/components/GradientButton'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { listSuspendedPlayers, getFixture, startMatch, cancelLive, updateFixture, listEvents, listLineups, saveLineup, recordEvent, teamsWithoutApprovedLineup, penaltiesSuffix, phaseLabel, type Fixture, type FixtureEvent } from '@/lib/services/fixture.service'
+import { getMatchStats, listSuspendedPlayers, getFixture, startMatch, cancelLive, updateFixture, listEvents, listLineups, saveLineup, recordEvent, teamsWithoutApprovedLineup, penaltiesSuffix, phaseLabel, type Fixture, type FixtureEvent } from '@/lib/services/fixture.service'
 import { ShootoutPanel } from '@/components/admin/ShootoutPanel'
+import { SubRatingsCard } from '@/components/admin/SubRatingsCard'
+import { StatsRecorder } from '@/components/admin/StatsRecorder'
 import { DeciderToggles } from '@/components/admin/DeciderToggles'
 import { ExtraTimeCard } from '@/components/admin/ExtraTimeCard'
 import { RescheduleCard } from '@/components/admin/RescheduleCard'
-import { deleteMatchEvent } from '@/lib/services/match.service'
+import { deleteMatchEvent, updateMatchEvent } from '@/lib/services/match.service'
+import { getErrorMessage } from '@/lib/api'
 import { listPlayers, getTeam } from '@/lib/services/team.service'
 import { useToast } from '@/store/toastStore'
 import { useUIStore } from '@/store/uiStore'
@@ -24,6 +27,7 @@ import { PositionFilterBar, type PositionFilterValue } from '@/components/Positi
 import { CommentaryIcon } from '@/components/CommentaryIcon'
 import { calculatePlayerRating, eventsForPlayer } from '@/lib/ratingsEngine'
 import { getCompetition } from '@/lib/services/competition.service'
+import { playerBothNames, playerShortName, sharedNames } from '@/lib/playerName'
 import { ZONES, ZONE_LABEL, parseFormation, formationString, slotLayout, zoneOfSlot, moveSlot, growZone, shrinkZone, applyFormation, suggestedFormations, type Zone } from '@/lib/lineupFormation'
 
 const POSITION_NORMALIZE: Record<string, PositionFilterValue> = {
@@ -44,7 +48,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
   const queryClient = useQueryClient()
   const hasHydrated = useRef(false)
 
-  const [activeTab, setActiveTab] = useState<'lineup' | 'commentary'>('lineup')
+  const [activeTab, setActiveTab] = useState<'lineup' | 'commentary' | 'stats'>('lineup')
   const [showFulltimeConfirm, setShowFulltimeConfirm] = useState(false)
 
   // Progressive Flow State
@@ -139,18 +143,27 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
   const [missingLineups, setMissingLineups] = useState<string[] | null>(null)
   const [checkingLineups, setCheckingLineups] = useState(false)
 
+
+  // The server may still refuse when a lineup is missing; show the same choice
+  const missingFrom = (err: any): string[] | null =>
+    err?.code === 'LINEUPS_MISSING' ? ((err.details?.missing ?? []) as { name: string }[]).map((t) => t.name) : null
+
   const toggleMutation = useMutation({
-    mutationFn: async (live: boolean) => {
+    mutationFn: async ({ live, force }: { live: boolean; force?: boolean }) => {
       if (live) {
-        return startMatch(id)
+        return startMatch(id, force)
       }
       return cancelLive(id)
     },
-    onSuccess: (_, live) => {
+    onSuccess: (_, { live }) => {
       queryClient.invalidateQueries({ queryKey: ['fixture', id] })
       addToast(live ? "Match is now LIVE!" : "Match scheduled.", "success")
     },
-    onError: (err: any) => addToast(err?.message || "Failed to update status", "error")
+    onError: (err: any) => {
+      const missing = missingFrom(err)
+      if (missing) return setMissingLineups(missing)
+      addToast(err?.message || "Failed to update status", "error")
+    }
   })
 
   const handleGoLiveToggle = async (next: boolean) => {
@@ -160,7 +173,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
         addToast('This match has events recorded. End it with Full time instead of switching it off.', 'error')
         return
       }
-      return toggleMutation.mutate(false)
+      return toggleMutation.mutate({ live: false })
     }
     setCheckingLineups(true)
     const names = {
@@ -170,7 +183,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
     const missing = await teamsWithoutApprovedLineup(id, names)
     setCheckingLineups(false)
     if (missing.length) setMissingLineups(missing)
-    else toggleMutation.mutate(true)
+    else toggleMutation.mutate({ live: true })
   }
 
   // 2.1 Save Lineup — POST /fixtures/:id/lineups (once per team)
@@ -244,7 +257,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
       queryClient.invalidateQueries({ queryKey: ['lineups', id] })
       queryClient.invalidateQueries({ queryKey: ['fixture', id] })
       setIsLineupDirty(false)
-      addToast('Squad saved', 'success')
+      addToast('Lineups saved', 'success')
     },
     onError: (err: any) => addToast(err?.message || "Failed to save changes", "error")
   })
@@ -308,6 +321,8 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
   // a cache slot briefly populated by something else) — this data drives
   // several `.filter()`/`.length` reads below and must never be non-array.
   const events = Array.isArray(rawEvents) ? rawEvents : []
+  // Match statistics: the Stats tab shows only in tournaments that record them
+  const { data: matchStats } = useQuery({ queryKey: ['match-stats', id], queryFn: () => getMatchStats(id), throwOnError: false })
   // Anything beyond the kick-off itself means the match is under way and can only end with Full time
   const matchHasEvents = events.some((e: any) => !['start', 'match_started'].includes(String(e.rawType || e.type || '').toLowerCase()))
 
@@ -633,7 +648,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                 })
                 .map(s => (
                   <span key={(s as any)._id} className="text-[11px] font-inter font-bold text-white whitespace-nowrap">
-                    {(s.playerId && typeof s.playerId === 'object') ? ((s.playerId as any).lastName || (s.playerId as any).firstName) : (s as any).playerName || 'Player'}{(s as any).rawType === 'penalty_scored' ? ' (P)' : (s as any).rawType === 'own_goal' ? ' (OG)' : ''} {s.minute}&apos;
+                    {(s.playerId && typeof s.playerId === 'object') ? playerShortName(s.playerId as any) : (s as any).playerName || 'Player'}{(s as any).rawType === 'penalty_scored' ? ' (P)' : (s as any).rawType === 'own_goal' ? ' (OG)' : ''} {s.minute}&apos;
                   </span>
                 ))}
               {events
@@ -645,7 +660,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                 .map(s => (
                   <span key={`rc-${(s as any)._id}`} className="text-[11px] font-inter font-bold text-red-400 whitespace-nowrap flex items-center gap-1">
                     <span className="inline-block w-2 h-3 bg-red-500 rounded-[1px]" />
-                    {(s.playerId && typeof s.playerId === 'object') ? ((s.playerId as any).lastName || (s.playerId as any).firstName) : (s as any).playerName || ''} {s.minute}&apos;
+                    {(s.playerId && typeof s.playerId === 'object') ? playerShortName(s.playerId as any) : (s as any).playerName || ''} {s.minute}&apos;
                   </span>
                 ))}
             </div>
@@ -659,7 +674,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                 })
                 .map(s => (
                   <span key={(s as any)._id} className="text-[11px] font-inter font-bold text-white whitespace-nowrap">
-                    {(s.playerId && typeof s.playerId === 'object') ? ((s.playerId as any).lastName || (s.playerId as any).firstName) : (s as any).playerName || 'Player'}{(s as any).rawType === 'penalty_scored' ? ' (P)' : (s as any).rawType === 'own_goal' ? ' (OG)' : ''} {s.minute}&apos;
+                    {(s.playerId && typeof s.playerId === 'object') ? playerShortName(s.playerId as any) : (s as any).playerName || 'Player'}{(s as any).rawType === 'penalty_scored' ? ' (P)' : (s as any).rawType === 'own_goal' ? ' (OG)' : ''} {s.minute}&apos;
                   </span>
                 ))}
               {events
@@ -670,7 +685,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                 })
                 .map(s => (
                   <span key={`rc-${(s as any)._id}`} className="text-[11px] font-inter font-bold text-red-400 whitespace-nowrap flex items-center justify-end gap-1">
-                    {(s.playerId && typeof s.playerId === 'object') ? ((s.playerId as any).lastName || (s.playerId as any).firstName) : (s as any).playerName || ''} {s.minute}&apos;
+                    {(s.playerId && typeof s.playerId === 'object') ? playerShortName(s.playerId as any) : (s as any).playerName || ''} {s.minute}&apos;
                     <span className="inline-block w-2 h-3 bg-red-500 rounded-[1px]" />
                   </span>
                 ))}
@@ -729,10 +744,32 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
         <div className="flex border-b border-white/5 shrink-0">
           <button onClick={() => setActiveTab('lineup')} className={`flex-1 py-2.5 font-inter font-bold text-xs uppercase tracking-wider transition-colors ${activeTab === 'lineup' ? 'text-white border-b-2 border-[#FF5C00]' : 'text-white/40'}`}>Line-up</button>
           <button onClick={() => setActiveTab('commentary')} className={`flex-1 py-2.5 font-inter font-bold text-xs uppercase tracking-wider transition-colors ${activeTab === 'commentary' ? 'text-white border-b-2 border-[#FF5C00]' : 'text-white/40'}`}>Commentary</button>
+          {matchStats?.enabled && (
+            <button onClick={() => setActiveTab('stats')} className={`flex-1 py-2.5 font-inter font-bold text-xs uppercase tracking-wider transition-colors ${activeTab === 'stats' ? 'text-white border-b-2 border-[#FF5C00]' : 'text-white/40'}`}>Stats</button>
+          )}
         </div>
 
         <AnimatePresence mode="wait">
-          {activeTab === 'lineup' ? (
+          {activeTab === 'stats' ? (
+            <StatsRecorder
+              fixtureId={id}
+              home={{ id: String(homeId || ''), name: typeof fixture?.homeTeamId === 'object' ? ((fixture.homeTeamId as any).shortName || (fixture.homeTeamId as any).name) : 'Home' }}
+              away={{ id: String(awayId || ''), name: typeof fixture?.awayTeamId === 'object' ? ((fixture.awayTeamId as any).shortName || (fixture.awayTeamId as any).name) : 'Away' }}
+              playersOf={(side) => {
+                // Everyone who played: the starting lineup plus substitutes who came on
+                const lineup = side === 'home' ? homeLineup : awayLineup
+                const squad = side === 'home' ? flattenedHomeSquad : flattenedAwaySquad
+                const teamId = String((side === 'home' ? homeId : awayId) || '')
+                const starters = Object.values(lineup).filter(Boolean) as any[]
+                const ids = new Set(starters.map((p: any) => String(p._id || p.id)))
+                const cameOn = events
+                  .filter((e: any) => (e.rawType || e.type) === 'substitution' && String(typeof e.teamId === 'object' ? e.teamId?._id : e.teamId) === teamId)
+                  .map((e: any) => String(typeof e.playerInId === 'object' ? e.playerInId?._id : e.playerInId))
+                  .filter((pid: string) => !ids.has(pid))
+                return [...starters, ...squad.filter((p: any) => cameOn.includes(String(p._id)))]
+              }}
+            />
+          ) : activeTab === 'lineup' ? (
             <motion.div key="lineup" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
               {/* Pitch Visual */}
               <div className="space-y-2">
@@ -819,7 +856,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                               {r.toFixed(1)}
                             </span>
                             <span className="text-[7px] font-bold text-white/80 uppercase text-center leading-none max-w-[36px] truncate drop-shadow-sm">
-                              {player.lastName || player.firstName}
+                              {playerShortName(player)}
                             </span>
                           </div>
                         )}
@@ -878,7 +915,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                               {r.toFixed(1)}
                             </span>
                             <span className="text-[7px] font-bold text-white/80 uppercase text-center leading-none max-w-[36px] truncate drop-shadow-sm">
-                              {player.lastName || player.firstName}
+                              {playerShortName(player)}
                             </span>
                           </div>
                         )}
@@ -899,15 +936,31 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                 </div>
               </div>
 
+              <SubRatingsCard
+                fixtureId={id}
+                events={events}
+                sides={[
+                  { key: 'home', teamId: String(homeId || ''), name: (existingLineups as any)?.homeTeam?.teamName || 'Home', squad: flattenedHomeSquad, benchRatings: (existingLineups as any)?.homeTeam?.benchRatings || [] },
+                  { key: 'away', teamId: String(awayId || ''), name: (existingLineups as any)?.awayTeam?.teamName || 'Away', squad: flattenedAwaySquad, benchRatings: (existingLineups as any)?.awayTeam?.benchRatings || [] },
+                ]}
+              />
+
               <div className="pb-10 pt-4 px-2">
-                 <GradientButton
-                   onClick={() => saveLineupMutation.mutate()}
-                   loading={saveLineupMutation.isPending}
-                   disabled={saveLineupMutation.isPending || !isLineupDirty}
-                   className="h-14 w-full rounded-xl font-inter font-bold text-lg uppercase tracking-wider"
-                 >
-                   {saveLineupMutation.isPending ? 'Saving...' : isLineupDirty ? 'Save Squad' : 'Squad Saved'}
-                 </GradientButton>
+                 {isLineupDirty || saveLineupMutation.isPending ? (
+                   <GradientButton
+                     onClick={() => saveLineupMutation.mutate()}
+                     loading={saveLineupMutation.isPending}
+                     disabled={saveLineupMutation.isPending}
+                     className="h-14 w-full rounded-xl font-body text-[17px] font-bold"
+                   >
+                     {saveLineupMutation.isPending ? 'Saving…' : 'Save lineups'}
+                   </GradientButton>
+                 ) : (
+                   /* Nothing to save: a quiet status, not a button that looks pressable */
+                   <p className="flex h-14 w-full items-center justify-center gap-2 rounded-xl border border-white/10 font-body text-[15px] font-medium text-white/55">
+                     <span aria-hidden className="text-[#16A34A]">✓</span> Lineups saved
+                   </p>
+                 )}
               </div>
 
               <AnimatePresence>
@@ -918,7 +971,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                       <div className="p-8 border-b border-white/5 flex items-center justify-between text-white">
                          <div className="flex items-center gap-4">
                             <div className="w-12 h-12 rounded-full border border-white/10 bg-[#0F111A] overflow-hidden flex items-center justify-center">
-                               <img src={(isSelectingPlayer.team === 'home' ? teamA : teamB)?.logoUrl || "/images/mc_logo.png"} className="w-full h-full object-cover" alt="" />
+                               <img src={(isSelectingPlayer.team === 'home' ? teamA : teamB)?.logoUrl || "/images/mc_logo.webp"} className="w-full h-full object-cover" alt="" />
                             </div>
                             <div className="space-y-1">
                                <h3 className="font-inter font-bold text-lg uppercase tracking-tight">Assign Player</h3>
@@ -969,7 +1022,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                                     </div>
                                   </div>
                                   <div className="flex-1 text-left">
-                                    <h4 className="font-inter font-bold text-white text-base uppercase leading-tight">{player.firstName} {player.lastName}</h4>
+                                    <h4 className="font-inter font-bold text-white text-base uppercase leading-tight">{playerBothNames(player)}</h4>
                                     <p className="text-[10px] text-white/30 uppercase font-inter font-bold tracking-widest mt-0.5">
                                       {player.position || player.role || 'PLAYER'}
                                       {suspendedIds.includes(String(player._id)) && <span className="text-red-400 ml-2">• Suspended (red card last match)</span>}
@@ -1006,7 +1059,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                         </div>
                         <div className="flex-1 min-w-0">
                           <h4 className="font-inter font-bold text-white text-base uppercase leading-tight truncate">
-                            {slotContextMenu.player.firstName} {slotContextMenu.player.lastName}
+                            {playerBothNames(slotContextMenu.player)}
                           </h4>
                           <p className="text-[10px] text-white/30 uppercase font-inter font-bold tracking-widest mt-0.5">
                             #{slotContextMenu.player.jerseyNumber || '?'} · Slot {slotContextMenu.idx + 1}
@@ -1207,12 +1260,17 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                     <p className="text-[11px] font-inter font-bold uppercase tracking-widest mt-1">Tap + to log the first event</p>
                   </div>
                 )}
+                {fixture.status === 'completed' && (
+                  <p className="rounded-xl bg-white/5 border border-white/10 px-4 py-3 text-[11px] text-white/60">
+                    The match has ended. You can still add, edit or remove events: the score, the table, stats and Fantasy points update. No live alerts are sent.
+                  </p>
+                )}
                 {/* Sort by minute ascending; filter events with no displayable content */}
                 {[...events]
                   .sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0) || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
                   .filter(e => e.description || e.commentaryText || e.notes || e.playerName)
                   .map((event: FixtureEvent) => (
-                    <EventCard key={event._id} event={event} matchId={id} />
+                    <EventCard key={event._id} event={event} matchId={id} squads={{ ...(homeId ? { [homeId]: flattenedHomeSquad } : {}), ...(awayId ? { [awayId]: flattenedAwaySquad } : {}) }} />
                   ))}
               </div>
               {/* Step Overlay */}
@@ -1229,36 +1287,22 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                       onClick={resetFlow}
                     />
 
-                    {/* Step Visualizer */}
-                    {(selectedCategory === 'GOAL' || selectedCategory === 'SUBSTITUTION' || selectedCategory === 'PENALTY') && flowStep !== 'category' && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center -mt-56 pointer-events-none">
-                         <motion.div
-                           initial={{ scale: 0.6, opacity: 0 }}
-                           animate={{ scale: 0.8, opacity: 1 }}
-                           className="flex flex-col items-center"
-                         >
-                            {selectedCategory === 'GOAL' ? (
-                               <div className="flex flex-col items-center">
-                                  <img src="/images/commentary/goal.png" className="w-[280px] h-[280px] object-contain drop-shadow-[0_0_30px_rgba(255,255,255,0.2)]" alt="Goal" />
-                                  <h2 className="text-4xl font-inter font-bold uppercase italic mt-4" style={{ color: '#FFF', textShadow: '0 4px 0 #EA580C, 0 8px 30px rgba(0,0,0,0.5)' }}>GOAL</h2>
-                               </div>
-                            ) : selectedCategory === 'SUBSTITUTION' ? (
-                               <div className="flex flex-col items-center">
-                                  <div className="relative w-[300px] h-[360px]">
-                                     <img src="/images/commentary/substitution.png" className="w-full h-full object-contain" alt="Sub" />
-                                  </div>
-                                  <h2 className="text-4xl font-inter font-bold uppercase italic mt-4" style={{ color: '#FFF', textShadow: '0 4px 0 #EA580C, 0 8px 30px rgba(0,0,0,0.5)' }}>SUBSTITUTION</h2>
-                               </div>
-                            ) : null}
-                         </motion.div>
-                      </div>
-                    )}
-
                     <motion.div
                       initial={{ y: 20, opacity: 0 }}
                       animate={{ y: 0, opacity: 1 }}
                       className="w-full flex flex-col items-end gap-3"
                     >
+                      {/* What is being recorded: a small header above the options (never a picture behind them) */}
+                      {(selectedCategory === 'GOAL' || selectedCategory === 'SUBSTITUTION' || selectedCategory === 'PENALTY') && flowStep !== 'category' && (
+                        <div className="flex items-center gap-3 self-start" aria-live="polite">
+                          {selectedCategory === 'GOAL' && <img src="/images/commentary/goal.webp" className="w-12 h-12 object-contain" alt="" />}
+                          {selectedCategory === 'SUBSTITUTION' && <img src="/images/commentary/substitution.webp" className="w-12 h-12 object-contain" alt="" />}
+                          <h2 className="text-2xl font-inter font-bold uppercase italic" style={{ color: '#FFF', textShadow: '0 2px 0 #EA580C' }}>
+                            {selectedCategory === 'GOAL' ? 'Goal' : selectedCategory === 'SUBSTITUTION' ? 'Substitution' : 'Penalty'}
+                          </h2>
+                        </div>
+                      )}
+
                       {/* Step: CATEGORY */}
                       {flowStep === 'category' && (
                         <div className="flex flex-col items-end gap-3 w-full max-h-[80vh] overflow-y-auto no-scrollbar pb-10 pr-1">
@@ -1269,7 +1313,7 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                             { label: 'CARD', color: '#FACC15', category: 'CARD' },
                             { label: 'PENALTY', icon: "/icons/Live Game/Commentary/emojione-monotone_goal-net.svg", category: 'PENALTY' },
                             { label: 'GOAL', icon: "/icons/Live Game/Commentary/emojione-monotone_goal-net.svg", category: 'GOAL' },
-                          ].map((action, idx) => {
+                          ].filter((action) => !(fixture.status === 'completed' && action.category === 'MATCH_STATUS')).map((action, idx) => {
                             return (
                               <motion.button
                                 key={action.category}
@@ -1303,28 +1347,44 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                       {flowStep === 'matchStatus' && (
                          <div className="flex flex-col items-end gap-3 w-full">
                            <span className="font-inter font-bold text-xs uppercase text-white/40 mb-1 pr-1">MATCH STATUS</span>
-                           <motion.button
-                             onClick={() => {
-                               recordEventMutation.mutate({ type: 'start', minute: 0, teamId: homeId || '' })
-                             }}
-                             className="w-full max-w-[200px] px-4 py-3 bg-gradient-to-r from-green-500 to-green-600 rounded-2xl font-inter font-bold text-sm uppercase text-white"
-                           >
-                             Kickoff
-                           </motion.button>
-                           <motion.button
-                             onClick={() => {
-                               recordEventMutation.mutate({ type: 'halftime', minute: 45, teamId: homeId || '' })
-                             }}
-                             className="w-full max-w-[200px] px-4 py-3 bg-gradient-to-r from-orange-500 to-orange-600 rounded-2xl font-inter font-bold text-sm uppercase text-white"
-                           >
-                             Half Time
-                           </motion.button>
-                           <motion.button
-                             onClick={() => setShowFulltimeConfirm(true)}
-                             className="w-full max-w-[200px] px-4 py-3 bg-gradient-to-r from-red-500 to-red-600 rounded-2xl font-inter font-bold text-sm uppercase text-white"
-                           >
-                             Full Time
-                           </motion.button>
+                           {fixture.status === 'scheduled' && (
+                             <motion.button
+                               onClick={() => {
+                                 recordEventMutation.mutate({ type: 'start', minute: 0, teamId: homeId || '' })
+                               }}
+                               className="w-full max-w-[200px] px-4 py-3 bg-gradient-to-r from-green-500 to-green-600 rounded-2xl font-inter font-bold text-sm uppercase text-white"
+                             >
+                               Kickoff
+                             </motion.button>
+                           )}
+                           {fixture.status === 'live' && (
+                             <motion.button
+                               onClick={() => {
+                                 recordEventMutation.mutate({ type: 'halftime', minute: 45, teamId: homeId || '' })
+                               }}
+                               className="w-full max-w-[200px] px-4 py-3 bg-gradient-to-r from-orange-500 to-orange-600 rounded-2xl font-inter font-bold text-sm uppercase text-white"
+                             >
+                               Half Time
+                             </motion.button>
+                           )}
+                           {fixture.status === 'halftime' && (
+                             <motion.button
+                               onClick={() => {
+                                 recordEventMutation.mutate({ type: 'second_half_start', minute: 45, period: 'second_half', teamId: homeId || '' })
+                               }}
+                               className="w-full max-w-[200px] px-4 py-3 bg-gradient-to-r from-green-500 to-green-600 rounded-2xl font-inter font-bold text-sm uppercase text-white"
+                             >
+                               Start 2nd Half
+                             </motion.button>
+                           )}
+                           {(fixture.status === 'live' || fixture.status === 'halftime') && (
+                             <motion.button
+                               onClick={() => setShowFulltimeConfirm(true)}
+                               className="w-full max-w-[200px] px-4 py-3 bg-gradient-to-r from-red-500 to-red-600 rounded-2xl font-inter font-bold text-sm uppercase text-white"
+                             >
+                               Full Time
+                             </motion.button>
+                           )}
                         </div>
                       )}
 
@@ -1435,6 +1495,9 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
 
                         const isSubIn = flowStep === 'subIn'
                         const roster = isSubIn ? getBench(targetTeam) : getOnPitch(targetTeam)
+                        // Two players on this team with the same name (often the same person added twice, once by
+                        // hand and once through the sign-up link) look identical here; mark them so the right one is picked
+                        const sameName = sharedNames(targetTeam === 'home' ? flattenedHomeSquad : flattenedAwaySquad)
 
                         return (
                           <div className="flex flex-col items-end gap-3 w-full max-h-[80vh] overflow-y-auto no-scrollbar pb-10 pr-1">
@@ -1455,6 +1518,21 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                                 OWN GOAL
                               </motion.button>
                             )}
+
+                            {/* A card can also go to the team's coach */}
+                            {flowStep === 'cardPlayer' && (() => {
+                              const coach = (existingLineups as any)?.[targetTeam === 'home' ? 'homeTeam' : 'awayTeam']?.coach
+                              if (!coach?.name) return null
+                              return (
+                                <motion.button
+                                  onClick={() => { setSelectedPlayer({ _id: '__coach__', coachName: coach.name }); setFlowStep('cardType') }}
+                                  className="flex items-center justify-between w-full max-w-[240px] px-4 py-3 bg-[#4A4646] rounded-[14px] border border-white/5 text-white font-inter font-bold text-[13px] mb-2"
+                                >
+                                  <span className="truncate">{coach.name}</span>
+                                  <span className="text-[10px] font-bold text-gaffer-orange uppercase pl-3 shrink-0">Coach</span>
+                                </motion.button>
+                              )
+                            })()}
 
                             {roster.map((player: any, idx: number) => (
                               <motion.button
@@ -1505,8 +1583,17 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                                 }}
                                 className="flex items-center justify-between w-full max-w-[240px] px-4 py-2.5 bg-[#4A4646] rounded-[14px] border border-white/5 text-white"
                               >
-                                <span className="font-inter font-bold text-[13px] uppercase">{player.firstName} {player.lastName}</span>
-                                <span className="text-[10px] font-bold text-white/40 uppercase pl-3">{player.position || 'PLR'}</span>
+                                <span className="min-w-0 text-left">
+                                  <span className="block font-inter font-bold text-[13px] uppercase break-words">{playerBothNames(player)}</span>
+                                  {sameName.has(String(player._id)) && (
+                                    <span className="block text-[10px] font-bold uppercase text-yellow-300">
+                                      Same name as another player · check the full name
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="text-[10px] font-bold text-white/40 uppercase pl-3 shrink-0">
+                                  {player.jerseyNumber != null && player.jerseyNumber !== '' ? `#${player.jerseyNumber} · ` : ''}{player.position || 'PLR'}
+                                </span>
                               </motion.button>
                             ))}
                           </div>
@@ -1552,7 +1639,9 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                                   type: 'yellow_card',
                                   minute: parseInt(matchMinute) || 0,
                                   teamId: selectedTeam === 'home' ? (homeId || '') : (awayId || ''),
-                                  playerId: selectedPlayer?._id
+                                  ...(selectedPlayer?._id === '__coach__'
+                                    ? { isCoach: true, coachName: selectedPlayer.coachName }
+                                    : { playerId: selectedPlayer?._id }),
                                 })
                               }}
                               className="flex-1 px-4 py-4 bg-yellow-400 rounded-xl text-black font-inter font-bold text-sm uppercase"
@@ -1565,7 +1654,9 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
                                   type: 'red_card',
                                   minute: parseInt(matchMinute) || 0,
                                   teamId: selectedTeam === 'home' ? (homeId || '') : (awayId || ''),
-                                  playerId: selectedPlayer?._id
+                                  ...(selectedPlayer?._id === '__coach__'
+                                    ? { isCoach: true, coachName: selectedPlayer.coachName }
+                                    : { playerId: selectedPlayer?._id }),
                                 })
                               }}
                               className="flex-1 px-4 py-4 bg-red-500 rounded-xl text-white font-inter font-bold text-sm uppercase"
@@ -1695,21 +1786,68 @@ export function AdminLiveMatchDetails({ id }: { id: string }) {
       </AnimatePresence>
       <ConfirmDialog
         open={!!missingLineups}
-        title="No confirmed lineup"
-        message={`No confirmed lineup for ${(missingLineups ?? []).join(' and ')}. Fantasy appearance and clean-sheet points can't be calculated without one. Start anyway?`}
+        title="No starting lineup"
+        message={`${(missingLineups ?? []).join(' and ')} ${(missingLineups ?? []).length > 1 ? 'have' : 'has'} no starting lineup. Pick it for them, or start anyway (Fantasy appearance and clean-sheet points can't be worked out without one).`}
         cancelLabel="Add lineup"
         confirmLabel="Start anyway"
         onCancel={() => { setMissingLineups(null); setActiveTab('lineup') }}
         onDismiss={() => setMissingLineups(null)}
-        onConfirm={() => { setMissingLineups(null); toggleMutation.mutate(true) }}
+        onConfirm={() => { setMissingLineups(null); toggleMutation.mutate({ live: true, force: true }) }}
       />
     </div>
   )
 }
 
-function EventCard({ event, matchId }: { event: FixtureEvent; matchId: string }) {
+const idOf = (v: unknown): string => (v && typeof v === 'object' ? String((v as { _id?: string })._id ?? '') : v ? String(v) : '')
+const playerLabel = (p: any) => `${p.jerseyNumber && p.jerseyNumber !== '?' ? `#${p.jerseyNumber} ` : ''}${p.displayName || `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()}`
+
+function EventCard({ event, matchId, squads = {} }: { event: FixtureEvent; matchId: string; squads?: Record<string, any[]> }) {
   const { role } = useAuthStore()
   const queryClient = useQueryClient()
+  const [editing, setEditing] = useState(false)
+  const [editMinute, setEditMinute] = useState('')
+  const [editText, setEditText] = useState('')
+  const [editPlayer, setEditPlayer] = useState('')
+  const [editAssist, setEditAssist] = useState('')
+
+  const rawKind = event.rawType || event.type
+  const isGoalEvent = ['goal', 'penalty_scored', 'own_goal'].includes(rawKind)
+  const isCardEvent = ['yellow_card', 'red_card'].includes(rawKind)
+  const teamPlayers = squads[idOf(event.teamId)] ?? []
+
+  const editMutation = useMutation({
+    mutationFn: (payload: { minute?: number; commentaryText?: string; playerId?: string; assistPlayerId?: string | null }) => updateMatchEvent(matchId, event._id, payload),
+    meta: { suppressGlobalError: true },
+    onSuccess: () => {
+      setEditing(false)
+      // A different scorer or card changes the stats, the table and Fantasy points: refresh what shows them
+      queryClient.invalidateQueries({ queryKey: ['match-events', matchId] })
+      queryClient.invalidateQueries({ queryKey: ['fixture', matchId] })
+    },
+  })
+
+  const openEdit = () => {
+    setEditMinute(event.minute != null ? String(event.minute) : '')
+    setEditText(event.description || event.commentaryText || event.notes || '')
+    setEditPlayer(idOf(event.playerId))
+    setEditAssist(idOf(event.assistPlayerId))
+    setEditing(true)
+  }
+
+  const saveEdit = () => {
+    const payload: { minute?: number; commentaryText?: string; playerId?: string; assistPlayerId?: string | null } = {}
+    const m = editMinute.trim() === '' ? null : Number(editMinute)
+    if (m != null && Number.isInteger(m) && m >= 0 && m <= 200 && m !== event.minute) payload.minute = m
+    const peopleChanged = (isGoalEvent || isCardEvent) && (editPlayer !== idOf(event.playerId) || (isGoalEvent && editAssist !== idOf(event.assistPlayerId)))
+    if ((isGoalEvent || isCardEvent) && editPlayer && editPlayer !== idOf(event.playerId)) payload.playerId = editPlayer
+    if (isGoalEvent && editAssist !== idOf(event.assistPlayerId)) payload.assistPlayerId = editAssist || null
+    // When the people change, the server writes fresh commentary naming them; a hand-written text wins only if edited
+    const t = editText.trim()
+    if (t && t !== (event.description || event.commentaryText || event.notes || '') ) payload.commentaryText = t
+    else if (peopleChanged) delete payload.commentaryText
+    if (Object.keys(payload).length === 0) return setEditing(false)
+    editMutation.mutate(payload)
+  }
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteMatchEvent(matchId, event._id),
@@ -1767,6 +1905,15 @@ function EventCard({ event, matchId }: { event: FixtureEvent; matchId: string })
       <div className="flex items-center gap-3 shrink-0">
         {role === 'organization' && (
           <button
+            onClick={openEdit}
+            aria-label="Edit commentary"
+            className="shrink-0 text-[10px] font-bold text-white/40 hover:text-white/80 transition-colors uppercase tracking-wider"
+          >
+            Edit
+          </button>
+        )}
+        {role === 'organization' && (
+          <button
             onClick={() => setConfirmOpen(true)}
             disabled={deleteMutation.isPending}
             aria-label="Undo commentary"
@@ -1779,6 +1926,69 @@ function EventCard({ event, matchId }: { event: FixtureEvent; matchId: string })
           <span className="text-[10px] font-bold text-white/30 whitespace-nowrap uppercase tracking-widest">{event.minute}&apos;</span>
         )}
       </div>
+      {editing && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center px-6" role="dialog" aria-modal="true" aria-label="Edit commentary">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setEditing(false)} />
+          <div className="relative w-full max-w-sm bg-[#1C1F2D] border border-white/10 rounded-2xl p-5 space-y-3">
+            <h3 className="font-inter font-bold text-white text-sm uppercase tracking-wider">Edit commentary</h3>
+            <label className="block text-[11px] text-white/50">
+              Minute
+              <input
+                type="number"
+                min={0}
+                max={200}
+                value={editMinute}
+                onChange={(e) => setEditMinute(e.target.value)}
+                className="mt-1 w-full rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-white text-sm"
+              />
+            </label>
+            {(isGoalEvent || isCardEvent) && teamPlayers.length > 0 && (
+              <label className="block text-[11px] text-white/50">
+                {isGoalEvent ? 'Scorer' : 'Player booked'}
+                <select
+                  value={editPlayer}
+                  onChange={(e) => setEditPlayer(e.target.value)}
+                  className="mt-1 w-full rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-white text-sm"
+                >
+                  {!editPlayer && <option value="">Choose a player</option>}
+                  {teamPlayers.map((p) => <option key={p._id} value={String(p._id)}>{playerLabel(p)}</option>)}
+                </select>
+              </label>
+            )}
+            {isGoalEvent && rawKind !== 'own_goal' && teamPlayers.length > 0 && (
+              <label className="block text-[11px] text-white/50">
+                Assist
+                <select
+                  value={editAssist}
+                  onChange={(e) => setEditAssist(e.target.value)}
+                  className="mt-1 w-full rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-white text-sm"
+                >
+                  <option value="">No assist</option>
+                  {teamPlayers.filter((p) => String(p._id) !== editPlayer).map((p) => <option key={p._id} value={String(p._id)}>{playerLabel(p)}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="block text-[11px] text-white/50">
+              Commentary
+              <textarea
+                value={editText}
+                onChange={(e) => setEditText(e.target.value)}
+                maxLength={500}
+                rows={3}
+                className="mt-1 w-full rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-white text-sm"
+              />
+            </label>
+            <p className="text-[10px] text-white/40">Changing the scorer, assist or player booked updates the match stats, the table and Fantasy points. To change the team or the kind of event, remove it and add it again.</p>
+            {editMutation.isError && <p role="alert" className="text-[11px] text-red-400">{getErrorMessage(editMutation.error)}</p>}
+            <div className="flex gap-2 pt-1">
+              <button onClick={() => setEditing(false)} className="flex-1 py-2.5 rounded-xl border border-white/10 text-white/60 text-xs font-bold uppercase">Cancel</button>
+              <button onClick={saveEdit} disabled={editMutation.isPending} className="flex-1 py-2.5 rounded-xl bg-[#FF5C00] text-white text-xs font-bold uppercase disabled:opacity-50">
+                {editMutation.isPending ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <ConfirmDialog
         open={confirmOpen}
         title="Undo Commentary"

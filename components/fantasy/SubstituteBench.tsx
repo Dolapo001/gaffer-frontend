@@ -2,7 +2,10 @@
 
 import { type FantasySquadPlayer, getJerseyUrl } from '@/lib/fantasyMockData'
 import { PitchPlayerCard, type JerseyProps } from './PitchPlayerCard'
+import { EmptySlotCard } from './EmptySlotCard'
+import type { EmptyPlace } from './PitchLayout'
 import { normalizeJerseyConfig } from '@/components/jersey/jerseyUtils'
+import { fixtureLabel as nextFixtureLabel } from '@/lib/playerDisplay'
 
 function toJersey(player: FantasySquadPlayer): JerseyProps {
   const jc = normalizeJerseyConfig(
@@ -20,14 +23,11 @@ function toJersey(player: FantasySquadPlayer): JerseyProps {
 // "does this team play this round" — only fall back to "next fixture
 // anywhere" when no map was supplied at all.
 function fixtureLabel(player: FantasySquadPlayer, fixtureLabelByTeamId?: Record<string, string | null>): string {
+  if (player.isRemoved) return 'Left'
   if (fixtureLabelByTeamId && player.teamId && player.teamId in fixtureLabelByTeamId) {
     return fixtureLabelByTeamId[player.teamId!] ?? 'TBC'
   }
-  const f = player.nextFixtures[0]
-  if (!f) return 'TBC'
-  const opp = f.awayCode === player.teamCode ? f.homeCode : f.awayCode
-  const venue = f.homeCode === player.teamCode ? 'H' : 'A'
-  return `${opp} (${venue})`
+  return nextFixtureLabel(player.nextFixtures[0], player.teamCode) ?? 'TBC'
 }
 
 interface SubstituteBenchProps {
@@ -39,6 +39,8 @@ interface SubstituteBenchProps {
   compact?: boolean
   fixtureLabelByTeamId?: Record<string, string | null>
   pointsByPlayerId?: Record<string, number | null>
+  /** Bench places left empty by a position change, with an Add button */
+  emptyPlaces?: EmptyPlace[]
 }
 
 export function SubstituteBench({
@@ -50,6 +52,7 @@ export function SubstituteBench({
   compact = false,
   fixtureLabelByTeamId,
   pointsByPlayerId,
+  emptyPlaces = [],
 }: SubstituteBenchProps) {
   const pOut = substitutingOutId
     ? players.find((p) => p.id === substitutingOutId)
@@ -102,6 +105,7 @@ export function SubstituteBench({
               <PitchPlayerCard
                 playerName={player.shortName}
                 fixture={fixtureLabel(player, fixtureLabelByTeamId)}
+                status={player.status || 'fit'}
                 jersey={toJersey(player)}
                 selected={selectedId === player.id}
                 highlightMode={
@@ -122,6 +126,12 @@ export function SubstituteBench({
             </div>
           )
         })}
+        {emptyPlaces.map((e) => (
+          <div key={e.key} className="flex flex-col items-center gap-1">
+            <span className="text-white/35 font-bold uppercase" style={{ fontSize: 9, letterSpacing: '0.04em' }}>&nbsp;</span>
+            <EmptySlotCard position={e.position} onClick={e.onAdd} />
+          </div>
+        ))}
       </div>
     </div>
   )

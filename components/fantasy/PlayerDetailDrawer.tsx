@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { CornerUpLeft, ArrowRightLeft } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { type FantasySquadPlayer } from '@/lib/fantasyMockData'
-import { useFantasyStore, selectPitchPlayers, selectBenchPlayers } from '@/store/fantasyStore'
+import { useFantasyStore, selectPitchPlayers, selectBenchPlayers, giveArmband } from '@/store/fantasyStore'
 import { useUIStore } from '@/store/uiStore'
 import { getPlayerHistory, setSquad } from '@/lib/services/fantasy.service'
 import { useToastStore } from '@/store/toastStore'
@@ -176,47 +176,45 @@ export function PlayerDetailDrawer({ player, gameweekId, onClose, onTransfer }: 
   const toast = useToastStore()
   const qc = useQueryClient()
 
-  const captainMutation = useMutation({
-    mutationFn: async (playerId: string) => {
+  // Captain or vice-captain: the other armband stays where the manager put it (they swap if this player wears it).
+  // The screen shows exactly what is saved, so nothing jumps after the refresh.
+  const armbandMutation = useMutation({
+    mutationFn: async ({ playerId, role }: { playerId: string; role: 'captain' | 'vice' }) => {
       const state = useFantasyStore.getState()
       const pitch = selectPitchPlayers(state)
       const bench = selectBenchPlayers(state)
       const benchSorted = [...bench.filter((p) => p.position !== 'GK'), ...bench.filter((p) => p.position === 'GK')]
-      const viceCaptain = pitch.find((p) => p.id !== playerId) ?? pitch[0]
+      const next = giveArmband(state.players, playerId, role)
+      // A team with only one armband set: the other goes to the dearest starter, and we say so
+      const fallback = [...pitch].sort((a, b) => (b.price ?? 0) - (a.price ?? 0)).find((p) => p.id !== playerId)
+      if (!fallback) throw new Error('Put more players on the pitch first')
+      if (!next.captainId) toast.addToast(`We've made ${fallback.name} captain. Tap a player to change.`, 'info')
+      if (!next.viceCaptainId) toast.addToast(`We've made ${fallback.name} vice-captain. Tap a player to change.`, 'info')
       return setSquad(competitionId!, {
         startingXI: pitch.map((p) => p.id),
         bench: benchSorted.map((p) => p.id),
-        captainId: playerId,
-        viceCaptainId: viceCaptain?.id ?? playerId,
+        captainId: next.captainId ?? fallback.id,
+        viceCaptainId: next.viceCaptainId ?? fallback.id,
       })
     },
-    onMutate: async (newCaptainId: string) => {
-      // Cancel outgoing query updates to prevent race conditions
+    onMutate: async ({ playerId, role }) => {
       await qc.cancelQueries({ queryKey: ['fantasy-team-me', competitionId] })
-
-      // Snapshot previous team data for rollback
       const previousTeam = qc.getQueryData(['fantasy-team-me', competitionId])
-
-      // Optimistically update local Zustand store for 0ms UI feedback
       const state = useFantasyStore.getState()
-      const updatedPlayers = state.players.map((p) => ({
-        ...p,
-        isCaptain: p.id === newCaptainId,
-        isViceCaptain: p.isCaptain && p.id !== newCaptainId ? true : p.isViceCaptain,
-      }))
-      state.setPlayers(updatedPlayers)
-
-      return { previousTeam }
+      const previousPlayers = state.players
+      state.setPlayers(giveArmband(state.players, playerId, role).players)
+      return { previousTeam, previousPlayers }
     },
     onError: (err, _, context) => {
-      if (context?.previousTeam) {
-        qc.setQueryData(['fantasy-team-me', competitionId], context.previousTeam)
-      }
+      if (context?.previousTeam) qc.setQueryData(['fantasy-team-me', competitionId], context.previousTeam)
+      if (context?.previousPlayers) useFantasyStore.getState().setPlayers(context.previousPlayers)
       toast.addToast(getErrorMessage(err), 'error')
+    },
+    onSuccess: (_, { role }) => {
+      toast.addToast(role === 'captain' ? 'Captain updated' : 'Vice-captain updated', 'success')
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['fantasy-team-me', competitionId] })
-      toast.addToast('Captain updated', 'success')
     },
   })
 
@@ -242,7 +240,7 @@ export function PlayerDetailDrawer({ player, gameweekId, onClose, onTransfer }: 
     if (!player) return []
     const seen = new Set<string>()
     return (player.nextFixtures ?? []).filter((f) => {
-      const key = `${f.homeCode}-${f.awayCode}`
+      const key = `${f.homeTeam}-${f.awayTeam}-${f.kickoff}`
       if (seen.has(key)) return false
       seen.add(key)
       return true
@@ -372,6 +370,17 @@ export function PlayerDetailDrawer({ player, gameweekId, onClose, onTransfer }: 
                         </div>
                       )}
 
+                      {!!gwStats.statsPoints && (
+                        <div className="flex flex-col gap-1">
+                          <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Match stats</span>
+                          <span className={`text-lg font-bold ${gwStats.statsPoints > 0 ? 'text-white' : 'text-red-400'}`}>
+                            {gwStats.statsPoints > 0
+                              ? <span className="text-gaffer-orange text-[14px] font-semibold">+{gwStats.statsPoints} pts</span>
+                              : `${gwStats.statsPoints} pts`}
+                          </span>
+                        </div>
+                      )}
+
                       {!!gwStats.goalsConcededPoints && gwStats.goalsConcededPoints < 0 && (
                         <div className="flex flex-col gap-1">
                           <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Goals Conceded</span>
@@ -464,13 +473,22 @@ export function PlayerDetailDrawer({ player, gameweekId, onClose, onTransfer }: 
 
               {/* Action buttons — sticky at bottom of sheet */}
               <div className="sticky bottom-0 bg-[#2b2d3c] px-6 pt-3 pb-[max(20px,env(safe-area-inset-bottom))]">
-                <div className="flex justify-around items-center">
+                <div className="flex justify-around items-start">
                   {[
-                    {
-                      label: 'Make Captain',
-                      icon: <span className="font-bold text-[32px] text-white">C</span>,
-                      onClick: () => captainMutation.mutate(player.id),
-                    },
+                    ...(player.isOnPitch ? [
+                      {
+                        label: player.isCaptain ? 'Captain' : 'Make Captain',
+                        icon: <span className="font-bold text-[32px] text-white">C</span>,
+                        disabled: player.isCaptain || armbandMutation.isPending,
+                        onClick: () => armbandMutation.mutate({ playerId: player.id, role: 'captain' }),
+                      },
+                      {
+                        label: player.isViceCaptain ? 'Vice-captain' : 'Make Vice-Captain',
+                        icon: <span className="font-bold text-[32px] text-white">V</span>,
+                        disabled: player.isViceCaptain || armbandMutation.isPending,
+                        onClick: () => armbandMutation.mutate({ playerId: player.id, role: 'vice' }),
+                      },
+                    ] : []),
                     {
                       label: player.isOnPitch ? 'Sub Out' : 'Sub In',
                       icon: <CornerUpLeft size={34} className="text-white" strokeWidth={2.5} />,
@@ -487,18 +505,23 @@ export function PlayerDetailDrawer({ player, gameweekId, onClose, onTransfer }: 
                         onClose()
                       }
                     }
-                  ].map((action, i) => (
-                    <div key={i} className="flex flex-col items-center gap-3 w-24">
+                  ].map((action: { label: string; icon: React.ReactNode; onClick: () => void; disabled?: boolean }, i, all) => {
+                    const big = all.length <= 3
+                    return (
+                    <div key={i} className={`flex flex-col items-center gap-2 ${big ? 'w-24' : 'w-[76px]'}`}>
                       <motion.button
-                        whileTap={{ scale: 0.92 }}
+                        whileTap={action.disabled ? undefined : { scale: 0.92 }}
                         onClick={action.onClick}
-                        className="w-[72px] h-[72px] rounded-full bg-[#0d4a25] text-white flex items-center justify-center shadow-2xl active:bg-[#0a3a1d] transition-colors border-2 border-white/5"
+                        disabled={action.disabled}
+                        aria-label={action.label}
+                        className={`${big ? 'h-[72px] w-[72px]' : 'h-[60px] w-[60px] [&_span]:text-[26px] [&_svg]:h-7 [&_svg]:w-7'} rounded-full flex items-center justify-center shadow-2xl transition-colors border-2 ${action.disabled ? 'bg-[#0d4a25]/40 border-[#22c55e]/50 opacity-70' : 'bg-[#0d4a25] border-white/5 active:bg-[#0a3a1d]'} text-white`}
                       >
                         {action.icon}
                       </motion.button>
-                      <button type="button" onClick={action.onClick} className="text-white text-[12px] font-bold tracking-tight text-center leading-tight">{action.label}</button>
+                      <button type="button" onClick={action.onClick} disabled={action.disabled} tabIndex={-1} aria-hidden className={`text-[12px] font-bold tracking-tight text-center leading-tight ${action.disabled ? 'text-[#4ade80]' : 'text-white'}`}>{action.label}</button>
                     </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </div>
             </motion.div>

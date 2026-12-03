@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { track } from '@/lib/analytics'
 
 export interface MediaItem {
   url: string
@@ -11,13 +12,15 @@ export interface PopulatedAuthor {
   handle?: string | null
   logoUrl?: string | null
   fullName?: string | null
+  /** The name the person asked to be called */
+  displayName?: string | null
   username?: string | null
   avatarUrl?: string | null
 }
 
 export interface FeedItem {
   _id: string
-  type: 'news' | 'post' | 'repost' | 'match_event'
+  type: 'news' | 'post' | 'repost' | 'match_event' | 'poll'
   authorType: 'org' | 'team' | 'user' | 'system'
   authorRef?: 'Org' | 'Team' | 'User' | null
   /** Display name for system posts where authorId is absent (e.g. "GAFFER") */
@@ -36,6 +39,20 @@ export interface FeedItem {
   commentCount?: number
   repostCount?: number
   isLiked?: boolean
+  /** True when the signed-in viewer has already reposted this item */
+  isReposted?: boolean
+  /** On a repost card: the people you follow who reposted it (several plain reposts are one card) */
+  repostedBy?: { id: string; name: string }[]
+  /** Polls: the question is body. Results are left out until the viewer has voted or the poll has closed. */
+  poll?: {
+    kind?: 'standard' | 'motm'
+    endsAt?: string | null
+    closed?: boolean
+    totalVotes?: number
+    options: { _id: string; text: string; votes?: number }[]
+  }
+  /** Polls: the option the viewer voted for */
+  myVote?: string | null
   parentFeedId?: FeedItem | null
   /** True on auto-generated welcome posts created by the backend */
   isDefault?: boolean
@@ -47,10 +64,16 @@ export interface FeedItem {
 
 export interface FeedComment {
   _id: string
-  feedItemId: string
-  userId: { _id: string; fullName?: string; email: string }
+  feedItemId?: string
+  userId: { _id: string; fullName?: string | null; displayName?: string | null; username?: string | null; avatarUrl?: string | null } | null
   body: string
   createdAt: string
+  /** Set on a reply: the top-level comment whose thread it belongs to */
+  parentCommentId?: string | null
+  /** Set on a reply: who it is answering */
+  replyToUserId?: { _id: string; fullName?: string | null; displayName?: string | null; username?: string | null } | null
+  /** On a top-level comment: how many replies it has */
+  replyCount?: number
 }
 
 export interface FeedPage {
@@ -114,9 +137,43 @@ export async function deletePost(id: string): Promise<void> {
   await api.delete<unknown>(`/feed/${id}`)
 }
 
+// PATCH /feed/:id/pin — pin an item to the top of the feeds, or unpin it
+export async function setPinned(id: string, isPinned: boolean): Promise<void> {
+  await api.patch<unknown>(`/feed/${id}/pin`, { isPinned })
+}
+
+// POST /feed/polls — publish a poll as an organisation
+export async function publishPoll(payload: {
+  orgId: string
+  question: string
+  options: string[]
+  endsAt?: string
+  motm?: boolean
+  fixtureId?: string
+}): Promise<FeedItem> {
+  const raw = await api.post<unknown>('/feed/polls', payload)
+  const r = raw as any
+  return r?.item ?? r
+}
+
+// POST /feed/:id/vote — one vote per person
+export async function votePoll(id: string, optionId: string): Promise<FeedItem> {
+  const raw = await api.post<unknown>(`/feed/${id}/vote`, { optionId })
+  track('poll_voted')
+  const r = raw as any
+  return r?.item ?? r
+}
+
+// GET /feed/:id/reposts — who reposted a post
+export async function getReposters(id: string): Promise<{ userId: string; name: string; avatarUrl: string | null; quote: string | null; at: string }[]> {
+  const d = await api.get<{ reposters: { userId: string; name: string; avatarUrl: string | null; quote: string | null; at: string }[] }>(`/feed/${id}/reposts`)
+  return d.reposters ?? []
+}
+
 // POST /feed/:postId/like — like a post
 export async function likeFeedItem(id: string): Promise<{ message: string }> {
   const data = await api.post<{ message: string }>(`/feed/${id}/like`)
+  track('reaction_given')
   return data
 }
 
@@ -138,9 +195,16 @@ export async function getComments(
   return data
 }
 
-// POST /feed/:postId/comments — add a comment
-export async function addComment(id: string, body: string): Promise<FeedComment> {
-  const raw = await api.post<unknown>(`/feed/${id}/comments`, { body })
+// GET /feed/:postId/comments/:commentId/replies — the replies in one comment's thread, oldest first
+export async function getReplies(id: string, commentId: string, page: number = 1): Promise<FeedComment[]> {
+  const data = await api.get<{ comments: FeedComment[] }>(`/feed/${id}/comments/${commentId}/replies?page=${page}`, { public: true })
+  return data?.comments ?? []
+}
+
+// POST /feed/:postId/comments — add a comment, or a reply when parentCommentId is given
+export async function addComment(id: string, body: string, parentCommentId?: string): Promise<FeedComment> {
+  const raw = await api.post<unknown>(`/feed/${id}/comments`, { body, parentCommentId })
+  track('comment_posted')
   const r = raw as any
   return r?.comment ?? r
 }
@@ -224,10 +288,12 @@ export async function publishNews(payload: {
 
 // POST /feed/posts — create a team/user post
 export async function publishPost(payload: {
+  /** Exactly one of orgId (the organisation posts as itself) or teamId */
+  orgId?: string
   teamId?: string
   body: string
   media?: MediaItem[]
-  visibility?: 'public' | 'team'
+  visibility?: 'public' | 'org' | 'team'
 }): Promise<FeedItem> {
   const raw = await api.post<unknown>('/feed/posts', payload)
   const r = raw as any
@@ -237,6 +303,7 @@ export async function publishPost(payload: {
 // POST /feed/:id/repost
 export async function repost(id: string, body?: string): Promise<FeedItem> {
   const raw = await api.post<unknown>(`/feed/${id}/repost`, { body })
+  track('repost_made')
   const r = raw as any
   return r?.item ?? r
 }

@@ -1,9 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, usePathname } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { Rocket, CheckCircle2, AlertCircle, ChevronRight, DollarSign, Users, RefreshCw, CalendarPlus } from 'lucide-react'
+import { Rocket, CheckCircle2, AlertCircle, ChevronRight, DollarSign, Users, RefreshCw, CalendarPlus, Trash2 } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   getFantasySeason,
@@ -18,7 +18,12 @@ import {
 import { listRounds } from '@/lib/services/fixture.service'
 import { useToastStore } from '@/store/toastStore'
 import { SquadRulesCard } from '@/components/admin/SquadRulesCard'
+import Link from 'next/link'
 import { ScoringCard } from '@/components/admin/ScoringCard'
+import { RoundSettingsCard } from '@/components/admin/RoundSettingsCard'
+import { DeleteGameweekDialog } from '@/components/admin/DeleteGameweekDialog'
+import { RemovedFantasyPlayersCard } from '@/components/admin/RemovedFantasyPlayersCard'
+import { PositionProblemsCard } from '@/components/admin/PositionProblemsCard'
 import { getErrorMessage } from '@/lib/api'
 
 interface Props {
@@ -27,8 +32,11 @@ interface Props {
 
 export function FantasyAdminPanel({ competitionId }: Props) {
   const router = useRouter()
+  // Gaffer HQ opens this same panel; its links stay inside HQ
+  const inHq = usePathname().startsWith('/hq')
   const qc = useQueryClient()
   const toast = useToastStore()
+  const [deletingGameweekId, setDeletingGameweekId] = useState<string | null>(null)
   const [isSyncing, setIsSyncing] = useState(false)
 
   const { data: season, isLoading: isLoadingSeason } = useQuery({
@@ -69,12 +77,17 @@ export function FantasyAdminPanel({ competitionId }: Props) {
       qc.invalidateQueries({ queryKey: ['team-pricing', competitionId] })
       qc.invalidateQueries({ queryKey: ['fantasy-sync-status', competitionId] })
       const added = res.data.added ?? 0
+      const needReset = (res.data.positionsChanged ?? []).filter((c) => c.squads > 0)
+      const heldNote = needReset.length > 0
+        ? ` ${needReset.length} ${needReset.length === 1 ? 'player' : 'players'} changed position after managers bought them. Press Reset under "Squads broken by a position change".`
+        : ''
       toast.addToast(
-        added > 0
+        (added > 0
           ? `${added} new ${added === 1 ? 'player' : 'players'} added. They stay hidden from fans until you price them.`
-          : 'Everyone on the team rosters is already in Fantasy.',
+          : 'Everyone on the team rosters is already in Fantasy.') + heldNote,
         'success',
       )
+      qc.invalidateQueries({ queryKey: ['fantasy-position-problems', competitionId] })
       setIsSyncing(false)
     },
     onError: (err) => {
@@ -192,8 +205,19 @@ export function FantasyAdminPanel({ competitionId }: Props) {
         </div>
       </div>
 
+      <Link
+        href={inHq ? `/hq/tournaments/${competitionId}/managers` : `/admin/tournaments/${competitionId}/managers`}
+        className="flex items-center justify-between rounded-2xl bg-gaffer-card border border-gaffer-border p-4"
+      >
+        <div>
+          <h4 className="text-white font-display font-bold text-sm uppercase tracking-tight">Managers and their teams</h4>
+          <p className="text-gaffer-muted text-xs mt-1">See everyone in this tournament and the team each picked.</p>
+        </div>
+        <span className="text-gaffer-orange text-xs font-black uppercase tracking-widest">See all</span>
+      </Link>
       <SquadRulesCard key={JSON.stringify(season.resolvedRules) + season.squadBudget} competitionId={competitionId} season={season} />
       <ScoringCard key={JSON.stringify(season.resolvedScoring)} competitionId={competitionId} season={season} />
+      <RoundSettingsCard competitionId={competitionId} gameweeks={gameweeks ?? []} />
 
       {syncStatus && (syncStatus.notInFantasy > 0 || syncStatus.needPrice > 0) && (
         <div role="status" className="rounded-2xl border border-orange-500/30 bg-orange-500/10 p-4 space-y-1">
@@ -218,10 +242,12 @@ export function FantasyAdminPanel({ competitionId }: Props) {
         const roundCount = rounds?.length ?? 0
         const gameweekCount = gameweeks?.length ?? 0
         const pendingCount = Math.max(0, roundCount - gameweekCount)
-        if (roundCount === 0) return null
+        if (roundCount === 0 && gameweekCount === 0) return null
+        const sortedGws = [...(gameweeks ?? [])].sort((a, b) => a.gameweekNumber - b.gameweekNumber)
 
         return (
-          <div className="bg-gaffer-card border border-gaffer-border rounded-2xl p-6 flex flex-col md:flex-row items-center gap-6">
+          <div className="bg-gaffer-card border border-gaffer-border rounded-2xl p-6 space-y-4">
+          <div className="flex flex-col md:flex-row items-center gap-6">
             <div className="flex-1">
               <div className="flex items-center gap-2 mb-1">
                 <div className={`w-2 h-2 rounded-full ${pendingCount === 0 ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]' : 'bg-yellow-500 animate-pulse'}`} />
@@ -247,8 +273,41 @@ export function FantasyAdminPanel({ competitionId }: Props) {
               {generateGameweeksMutation.isPending ? 'Generating...' : pendingCount === 0 ? 'Up to date' : `Generate ${pendingCount} Gameweek${pendingCount === 1 ? '' : 's'}`}
             </button>
           </div>
+
+          {/* Each gameweek, with a way to delete it (its matches, points and linked data go with it) */}
+          {sortedGws.length > 0 && (
+            <ul className="divide-y divide-white/5 border-t border-white/5">
+              {sortedGws.map((gw) => (
+                <li key={gw._id} className="flex items-center gap-3 py-2.5">
+                  <span className="w-10 shrink-0 text-gaffer-muted text-xs font-bold">GW{gw.gameweekNumber}</span>
+                  <span className="flex-1 min-w-0 truncate text-white text-sm">{gw.name}</span>
+                  <button
+                    onClick={() => setDeletingGameweekId(gw._id)}
+                    aria-label={`Delete Gameweek ${gw.gameweekNumber}`}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-widest text-red-300 border border-red-500/30 hover:bg-red-500/10"
+                  >
+                    <Trash2 size={12} /> Delete
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          </div>
         )
       })()}
+
+      <PositionProblemsCard competitionId={competitionId} />
+
+      <RemovedFantasyPlayersCard competitionId={competitionId} />
+
+      {deletingGameweekId && (
+        <DeleteGameweekDialog
+          competitionId={competitionId}
+          gameweekId={deletingGameweekId}
+          onClose={() => setDeletingGameweekId(null)}
+          onDeleted={(message) => toast.addToast(message, 'success')}
+        />
+      )}
 
       {teams.length === 0 ? (
         <div className="bg-gaffer-card border border-gaffer-border border-dashed rounded-3xl p-10 text-center space-y-4">
@@ -270,7 +329,7 @@ export function FantasyAdminPanel({ competitionId }: Props) {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.05 }}
-                onClick={() => router.push(`/admin/fantasy/${competitionId}/pricing/${t.teamId}`)}
+                onClick={() => router.push(inHq ? `/hq/fantasy/${competitionId}/pricing/${t.teamId}` : `/admin/fantasy/${competitionId}/pricing/${t.teamId}`)}
                 className="w-full bg-gaffer-card border border-gaffer-border rounded-2xl p-4 flex items-center gap-4 group hover:border-gaffer-orange/30 transition-all"
                 >
                 <div className="w-12 h-12 rounded-xl bg-gaffer-surface flex items-center justify-center text-xl overflow-hidden shadow-inner">

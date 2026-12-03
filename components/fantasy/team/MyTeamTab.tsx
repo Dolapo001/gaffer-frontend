@@ -20,6 +20,9 @@ import { PlayerDetailDrawer } from '@/components/fantasy/PlayerDetailDrawer'
 import { RoundPointsStrip } from './RoundPointsStrip'
 import { ActiveChipBanner } from './ActiveChipBanner'
 import { TransfersPanel } from './TransfersPanel'
+import { ReplacementPicker } from './ReplacementPicker'
+import type { PendingReplacement } from '@/lib/services/fantasy.service'
+import { formatDateTime } from '@/lib/dates'
 import { ChipStoreDrawer } from './ChipStoreDrawer'
 
 export function MyTeamTab({ competitionId }: { competitionId: string }) {
@@ -27,6 +30,8 @@ export function MyTeamTab({ competitionId }: { competitionId: string }) {
   const currentUserId = useAuthStore((s) => s.user?.id)
 
   const [transfersOpen, setTransfersOpen] = useState(false)
+  // The empty place being filled after a position change
+  const [replacing, setReplacing] = useState<PendingReplacement | null>(null)
   const [transferPlayerOutId, setTransferPlayerOutId] = useState<string | null>(null)
   const [chipStoreOpen, setChipStoreOpen] = useState(false)
 
@@ -147,11 +152,15 @@ export function MyTeamTab({ competitionId }: { competitionId: string }) {
     const state = selectedGw ? getGameweekState(selectedGw, fixtures) : 'no_fixtures'
     const isGwStarted = state === 'in_progress' || state === 'completed'
 
+    // The captain's points count double (triple with the Triple Captain chip); the vice-captain's if the captain
+    // did not play. The server says who, so the pitch adds up to the same total as the leaderboard.
+    const bonus = (myTeam as any)?.captainEffect as { playerId: string | null; times: number } | undefined
     players.forEach((p) => {
-      map[p.id] = isGwStarted ? p.points : null
+      const times = bonus?.playerId && bonus.playerId === p.id && p.isOnPitch ? bonus.times : 1
+      map[p.id] = isGwStarted ? (p.points ?? 0) * times : null
     })
     return map
-  }, [players, selectedGameweekId, gameweeks, fixtures])
+  }, [players, selectedGameweekId, gameweeks, fixtures, myTeam])
 
   // A player's real-world team can have a fixture in some other round while
   // having none in the round you're viewing — "TBC" should only show when
@@ -193,6 +202,20 @@ export function MyTeamTab({ competitionId }: { competitionId: string }) {
   }, [substituteError])
 
   const isHistorical = (myTeam as any)?.isHistoricalSnapshot === true
+
+  // Places left empty by a position change Reset: shown on the pitch and bench with an Add button
+  const emptyPlaces = (slot: 'xi' | 'bench') => {
+    if (isHistorical) return []
+    const places = ((myTeam as any)?.pendingReplacements as PendingReplacement[] | undefined) ?? []
+    const open = (myTeam as any)?.replacementOpen ?? !!(myTeam as any)?.replacementDeadline
+    return places
+      .filter((r) => (r.slot ?? 'xi') === slot)
+      .map((r) => ({
+        key: `empty-${r.removedPlayerId}`,
+        position: r.position,
+        onAdd: () => (open ? setReplacing(r) : toast.addToast('You can add a replacement as soon as the next gameweek opens.', 'info')),
+      }))
+  }
   const noSnapshotAvailable = (myTeam as any)?.noSnapshotAvailable === true
 
   const handleSelectPlayer = useCallback(
@@ -237,6 +260,71 @@ export function MyTeamTab({ competitionId }: { competitionId: string }) {
         selectedGameweekId={selectedGameweekId}
         onSelectGameweek={setSelectedGameweekId}
       />
+
+      {/* A player's position changed and the organiser reset them: taken out, the price paid refunded; the manager
+          adds someone for that position (free) in the empty place on the pitch */}
+      {(() => {
+        const places = (myTeam as any)?.pendingReplacements as PendingReplacement[] | undefined
+        // Shown on every gameweek: a locked gameweek keeps the squad it locked with, the empty place is in the next one
+        if (!places?.length) return null
+        const deadline = (myTeam as any)?.replacementDeadline as string | null | undefined
+        const open = (myTeam as any)?.replacementOpen ?? !!deadline
+        return (
+          <div role="alert" className="bg-gaffer-orange/10 border border-gaffer-orange/40 rounded-2xl p-4 space-y-2">
+            {places.map((r) => (
+              <p key={r.removedPlayerId} className="text-white text-sm">
+                <span className="font-semibold">{r.name}</span> now plays as a {r.nowPlaysAs ?? 'different position'}, so they were taken out of your squad
+                and the {formatSquadValue(r.refund)} you paid went back to your bank. No transfer was used.
+              </p>
+            ))}
+            <p className="text-gaffer-muted text-xs">
+              {!open
+                ? 'You can add a replacement for free as soon as the next gameweek opens.'
+                : isHistorical
+                  ? 'Open the gameweek you can still change and tap the empty place to add a replacement. It’s free.'
+                  : `Tap the empty place to add a ${places.map((r) => r.position).filter((p, i, a) => a.indexOf(p) === i).join(' or ')}. It's free${deadline ? `. Do it before ${formatDateTime(deadline)}` : ''}, or you play this gameweek a player short.`}
+              {' '}Want {places.length === 1 ? places[0].name : 'them'} back? Transfer them in as a {places[0].nowPlaysAs ?? 'player of their new position'} like any other player.
+            </p>
+          </div>
+        )
+      })()}
+
+      {replacing && (
+        <ReplacementPicker
+          competitionId={competitionId}
+          place={replacing}
+          bank={(myTeam as any)?.bankBalance ?? 0}
+          squadIds={players.map((p) => p.id)}
+          onClose={() => setReplacing(null)}
+        />
+      )}
+
+      {/* Players who left Fantasy: they score nothing, so offer the free replacement */}
+      {(() => {
+        const gone = players.filter((p) => p.isRemoved)
+        if (!gone.length) return null
+        return (
+          <div role="status" className="bg-red-500/10 border border-red-500/30 rounded-2xl p-4 space-y-2">
+            <p className="text-white text-sm font-semibold">
+              {gone.map((p) => p.name).join(', ')} {gone.length === 1 ? 'is' : 'are'} no longer in Fantasy and will score no points.
+            </p>
+            <p className="text-gaffer-muted text-xs">
+              Replacing {gone.length === 1 ? 'them' : 'each one'} is free: it does not use a transfer and you get back everything you paid.
+            </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              {gone.map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => { setTransferPlayerOutId(p.id); setTransfersOpen(true) }}
+                  className="px-3 py-1.5 rounded-full bg-gaffer-orange text-white text-xs font-bold"
+                >
+                  Replace {p.shortName}
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      })()}
 
       {seasonStats && (
         <div className="bg-gaffer-surface border border-gaffer-border rounded-2xl shadow-card p-4 flex justify-around">
@@ -304,6 +392,7 @@ export function MyTeamTab({ competitionId }: { competitionId: string }) {
           onSelectPlayer={handleSelectPlayer}
           pointsByPlayerId={pointsByPlayerId}
           fixtureLabelByTeamId={fixtureLabelByTeamId}
+          emptyPlaces={emptyPlaces('xi')}
         />
       )}
 
@@ -326,6 +415,7 @@ export function MyTeamTab({ competitionId }: { competitionId: string }) {
           compact
           fixtureLabelByTeamId={fixtureLabelByTeamId}
           pointsByPlayerId={pointsByPlayerId}
+          emptyPlaces={emptyPlaces('bench')}
         />
       )}
 

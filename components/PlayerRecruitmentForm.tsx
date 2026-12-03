@@ -43,6 +43,9 @@ export default function PlayerRecruitmentForm() {
   const [form, setForm] = useState({
     firstName:    '',
     lastName:     '',
+    displayName:  '',
+    email:        '',
+    phone:        '',
     position:     '',
     jerseyNumber: '',
     role:         'player' as 'player' | 'captain' | 'coach',
@@ -80,6 +83,9 @@ export default function PlayerRecruitmentForm() {
       const payload: AddPlayerPayload = {
         firstName:    form.firstName,
         lastName:     form.lastName,
+        displayName:  form.displayName.trim(),
+        email:        form.email.trim() || undefined,
+        phone:        form.phone.trim() || undefined,
         position:     form.position    || undefined,
         jerseyNumber: form.jerseyNumber ? parseInt(form.jerseyNumber) : undefined,
         role:         form.role,
@@ -110,6 +116,18 @@ export default function PlayerRecruitmentForm() {
     e.preventDefault()
     if (!form.firstName.trim() || !form.lastName.trim()) {
       toast.addToast('First and last name are required', 'error')
+      return
+    }
+    if (form.displayName.trim().length < 2 || form.displayName.trim().length > 30) {
+      toast.addToast('Your nickname must be 2 to 30 characters', 'error')
+      return
+    }
+    if (!form.email.trim() && !form.phone.trim()) {
+      toast.addToast('Enter an email address or a phone number', 'error')
+      return
+    }
+    if (!photoFile) {
+      toast.addToast('Add a photo of yourself', 'error')
       return
     }
     registerMutation.mutate()
@@ -169,14 +187,19 @@ export default function PlayerRecruitmentForm() {
 
   // ── Main Form ──────────────────────────────────────────────────────────────
   return (
-    <div className="fixed inset-0 bg-[#11121C] text-white overflow-hidden flex flex-col items-center justify-center">
+    // The page scrolls: on a short phone the form is taller than the screen, and before, its top and the
+    // Confirm button were cut off with no way to reach them
+    <div className="fixed inset-0 overflow-y-auto overscroll-contain bg-[#11121C] text-white">
       {/* Background glows */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+      <div className="fixed inset-0 overflow-hidden pointer-events-none">
         <div className="absolute top-[-10%] left-[-10%] w-[60%] h-[60%] bg-gaffer-orange/10 blur-[150px] rounded-full opacity-50 animate-pulse" />
         <div className="absolute bottom-[-10%] right-[-10%] w-[60%] h-[60%] bg-[#E7000B]/10 blur-[150px] rounded-full opacity-50 animate-pulse" style={{ animationDelay: '1.2s' }} />
       </div>
 
-      <div className="relative w-full max-w-[430px] mx-auto px-5 flex flex-col gap-4">
+      <div
+        className="relative mx-auto flex min-h-full w-full max-w-[430px] flex-col justify-center gap-4 px-5"
+        style={{ paddingTop: 'calc(24px + env(safe-area-inset-top, 0px))', paddingBottom: 'calc(32px + env(safe-area-inset-bottom, 0px))' }}
+      >
 
         {/* ── Hero ── */}
         <div className="text-center flex flex-col items-center gap-2">
@@ -242,7 +265,7 @@ export default function PlayerRecruitmentForm() {
                   ) : (
                     <div className="flex flex-col items-center gap-1">
                       <Camera size={18} className="text-white/20 group-hover:text-gaffer-orange/60 transition-colors" />
-                      <span className="text-[7px] font-black uppercase tracking-widest text-white/20 group-hover:text-gaffer-orange/60 transition-colors">Photo</span>
+                      <span className="text-[7px] font-black uppercase tracking-widest text-white/20 group-hover:text-gaffer-orange/60 transition-colors">Photo *</span>
                     </div>
                   )}
                 </button>
@@ -271,6 +294,19 @@ export default function PlayerRecruitmentForm() {
                 <label className="text-[9px] font-chakra font-black text-white/30 uppercase tracking-[0.2em] ml-1">Last Name</label>
                 <input type="text" required value={form.lastName} onChange={e => setForm({ ...form, lastName: e.target.value })} placeholder="Doe" className={inputCls(false)} />
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[9px] font-chakra font-black text-white/30 uppercase tracking-[0.2em] ml-1">Nickname</label>
+              <input type="text" required value={form.displayName} maxLength={30} onChange={e => setForm({ ...form, displayName: e.target.value })} placeholder="What everyone calls you, e.g. Pogba" className={inputCls(false)} />
+              <p className="text-[10px] text-white/30 ml-1">Fans see this on lineups and in the match commentary. Your full name stays on your profile.</p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[9px] font-chakra font-black text-white/30 uppercase tracking-[0.2em] ml-1">Email or phone number</label>
+              <input type="email" inputMode="email" autoComplete="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="Email" className={inputCls(false)} />
+              <input type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="Phone number" className={inputCls(false)} />
+              <p className="text-[10px] text-white/30 ml-1">Give at least one. It lets us recognise you in your next tournament, so your stats stay on one profile.</p>
             </div>
 
             {/* Role */}

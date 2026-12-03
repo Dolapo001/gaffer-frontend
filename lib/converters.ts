@@ -1,4 +1,5 @@
 import { FantasyPlayer, FantasyTeam } from './services/fantasy.service'
+import { teamCodeOf, type TeamLike } from '@/lib/teamCode'
 import { FantasySquadPlayer, Position, NextFixture } from './fantasyMockData'
 import { Fixture } from './services/fixture.service'
 import { getImageUrl } from '@/lib/api'
@@ -50,6 +51,7 @@ export function mapApiPlayer(
   const posMap: Record<string, number> = { GK: 3, DEF: 2, MID: 1, FWD: 0 };
   const firstName = (p.playerId as any).firstName || ''
   const lastName = (p.playerId as any).lastName || ''
+  const nickname = ((p.playerId as any).displayName || '').trim()
 
   const isOnPitch = startingXIIds.includes(p._id)
   const isCaptain = captainId === p._id
@@ -82,17 +84,22 @@ export function mapApiPlayer(
     })
     .sort((a, b) => new Date(a.kickoffAt).getTime() - new Date(b.kickoffAt).getTime())
     .map(f => {
-      const home = (f.homeTeamId && typeof f.homeTeamId === 'object') ? f.homeTeamId : { name: 'Home', handle: 'HOM' }
-      const away = (f.awayTeamId && typeof f.awayTeamId === 'object') ? f.awayTeamId : { name: 'Away', handle: 'AWA' }
+      const home = ((f.homeTeamId && typeof f.homeTeamId === 'object') ? f.homeTeamId : {}) as TeamLike
+      const away = ((f.awayTeamId && typeof f.awayTeamId === 'object') ? f.awayTeamId : {}) as TeamLike
 
       const homeId = (f.homeTeamId && typeof f.homeTeamId === 'object') ? (f.homeTeamId as any)._id : f.homeTeamId
       const isHome = homeId === playerTeamId
 
+      // The opponent and the venue come from the team ids, never from comparing codes
+      const opponent = isHome ? away : home
       return {
-        homeTeam: (home as any).name,
-        awayTeam: (away as any).name,
-        homeCode: (home as any).shortName || (home as any).handle?.slice(0, 3).toUpperCase() || 'HOM',
-        awayCode: (away as any).shortName || (away as any).handle?.slice(0, 3).toUpperCase() || 'AWA',
+        homeTeam: home.name ?? '',
+        awayTeam: away.name ?? '',
+        homeCode: teamCodeOf(home),
+        awayCode: teamCodeOf(away),
+        opponentName: opponent.name ?? '',
+        opponentCode: teamCodeOf(opponent),
+        isHome,
         kickoff: f.kickoffAt,
         gameweek: f.roundId && typeof f.roundId === 'object' ? ((f.roundId as any).order ?? 1) : 1
       }
@@ -103,8 +110,8 @@ export function mapApiPlayer(
   }
   return {
     id: p._id,
-    name: `${firstName} ${lastName}`.trim() || 'Unknown Player',
-    shortName: lastName || 'Unknown',
+    name: nickname || `${firstName} ${lastName}`.trim() || 'Unknown Player',
+    shortName: nickname || lastName || 'Unknown',
     teamName: (p.teamId as any)?.name || 'Unknown',
     teamCode: playerTeamHandle,
     teamId: playerTeamId,
@@ -119,6 +126,8 @@ export function mapApiPlayer(
     sellPrice: p.sellPrice ?? (purchasePrices[p._id] ?? p.price),
     pitchRow: posMap[p.position] ?? 1,
     isOnPitch,
+    // Out of Fantasy: shown with a red plate and replaceable for free
+    ...((p as any).isAvailable === false ? { isRemoved: true, status: 'injured' as const } : {}),
     isCaptain,
     isViceCaptain,
     goals: 0,

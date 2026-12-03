@@ -17,6 +17,11 @@ export interface NextFixture {
   awayTeam: string
   homeCode: string
   awayCode: string
+  /** The other team, worked out from the player's own team id (never from comparing codes) */
+  opponentName?: string
+  opponentCode?: string
+  /** True when the player's own team is the home side */
+  isHome?: boolean
   kickoff: string
   gameweek: number
 }
@@ -45,6 +50,8 @@ export interface FantasySquadPlayer {
   /** 0=GK, 1=DEF, 2=MID, 3=FWD */
   pitchRow: number
   isOnPitch: boolean
+  /** Out of Fantasy (left their squad): scores nothing, and can be replaced for free */
+  isRemoved?: boolean
   isCaptain: boolean
   isViceCaptain: boolean
   goals: number

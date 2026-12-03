@@ -1,5 +1,6 @@
 'use client'
 
+import { BasketballSettingsFields, BASKETBALL_DEFAULTS, isBasketballSport, type BasketballSettings } from '@/components/tournament/BasketballSettingsFields'
 import { PlayersPerSidePicker } from '@/components/tournament/PlayersPerSidePicker'
 import { CardRulesPicker, STANDARD_CARD_RULES, cardRulesPayload, type CardRules } from '@/components/tournament/CardRulesPicker'
 import { useState, useEffect } from 'react'
@@ -10,6 +11,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useToastStore } from '@/store/toastStore'
 import { getErrorMessage } from '@/lib/api'
 import { useUIStore } from '@/store/uiStore'
+import { PictureField } from '@/components/PictureField'
 
 interface EditTournamentModalProps {
   competition: Competition
@@ -38,6 +40,7 @@ export function EditTournamentModal({ competition, onClose }: EditTournamentModa
     endDate: competition.endDate.split('T')[0],
     format: competition.format || 'round_robin',
     playersPerSide: competition.gameFormat?.playersPerSide ?? 11,
+    basketball: { ...BASKETBALL_DEFAULTS, ...((competition as any).basketball ?? {}) } as BasketballSettings,
     cardRules: {
       yellow: { ...STANDARD_CARD_RULES.yellow, ...(competition.gameFormat?.cardRules?.yellow ?? {}) },
       red: { ...STANDARD_CARD_RULES.red, ...(competition.gameFormat?.cardRules?.red ?? {}) },
@@ -51,6 +54,9 @@ export function EditTournamentModal({ competition, onClose }: EditTournamentModa
       structure: competition.rules?.structure ?? 'single'
     }
   })
+
+  const [picture, setPicture] = useState<string | null>(competition.bannerUrl || null)
+  const orgId = typeof competition.orgId === 'object' && competition.orgId ? (competition.orgId as { _id: string })._id : (competition.orgId as string | undefined)
 
   const { hideNavbar, showNavbar } = useUIStore()
 
@@ -72,7 +78,8 @@ export function EditTournamentModal({ competition, onClose }: EditTournamentModa
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    const { playersPerSide, cardRules, ...rest } = form
+    const { playersPerSide, cardRules, basketball, ...rest } = form
+    const isBasketball = isBasketballSport(form.sport)
     const cardsChanged = JSON.stringify(cardRulesPayload(cardRules)) !== JSON.stringify(cardRulesPayload({
       yellow: { ...STANDARD_CARD_RULES.yellow, ...(competition.gameFormat?.cardRules?.yellow ?? {}) },
       red: { ...STANDARD_CARD_RULES.red, ...(competition.gameFormat?.cardRules?.red ?? {}) },
@@ -80,8 +87,10 @@ export function EditTournamentModal({ competition, onClose }: EditTournamentModa
     const sizeChanged = playersPerSide !== (competition.gameFormat?.playersPerSide ?? 11)
     updateMutation.mutate({
       ...rest,
+      ...(picture !== (competition.bannerUrl || null) ? { bannerUrl: picture } : {}),
       // Only sent when changed: the server refuses a change once managers have built Fantasy teams
-      ...(sizeChanged || cardsChanged
+      ...(isBasketball ? { basketball } : {}),
+      ...(!isBasketball && (sizeChanged || cardsChanged)
         ? { gameFormat: { ...(sizeChanged ? { playersPerSide } : {}), ...(cardsChanged ? { cardRules: cardRulesPayload(cardRules) } : {}) } }
         : {}),
       startDate: new Date(form.startDate).toISOString(),
@@ -114,6 +123,7 @@ export function EditTournamentModal({ competition, onClose }: EditTournamentModa
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6 no-scrollbar">
+          <PictureField orgId={orgId} value={picture} onChange={setPicture} label="Tournament picture" fallback={form.name.slice(0, 2).toUpperCase()} />
           {/* Name */}
           <div className="space-y-2">
             <label className="text-[10px] font-display font-black text-gaffer-subtle uppercase tracking-widest ml-1">Tournament Name</label>
@@ -188,9 +198,14 @@ export function EditTournamentModal({ competition, onClose }: EditTournamentModa
             </div>
           </div>
 
-          <PlayersPerSidePicker value={form.playersPerSide} onChange={(n) => setForm({ ...form, playersPerSide: n })} />
-
-          <CardRulesPicker value={form.cardRules} onChange={(v) => setForm({ ...form, cardRules: v })} />
+          {isBasketballSport(form.sport) ? (
+            <BasketballSettingsFields value={form.basketball} onChange={(v) => setForm({ ...form, basketball: v })} />
+          ) : (
+            <>
+              <PlayersPerSidePicker value={form.playersPerSide} onChange={(n) => setForm({ ...form, playersPerSide: n })} />
+              <CardRulesPicker value={form.cardRules} onChange={(v) => setForm({ ...form, cardRules: v })} />
+            </>
+          )}
 
           {/* Format */}
           <div className="space-y-2">

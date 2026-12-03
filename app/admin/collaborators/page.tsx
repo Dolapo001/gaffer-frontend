@@ -12,12 +12,14 @@ import {
   resendInvite, updateMemberRole, removeMember,
 } from '@/lib/services/member.service'
 import { listOrgs } from '@/lib/services/org.service'
+import { StaffInviteLinkCard } from '@/components/admin/StaffInviteLinkCard'
 import { BrowserProtection } from '@/components/BrowserProtection'
 import { useToast } from '@/store/toastStore'
 import { getErrorMessage } from '@/lib/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import { useEffect } from 'react'
+import { formatDate } from '@/lib/dates'
 
 const ROLE_DESCRIPTIONS: Record<string, string> = {
   admin:   'Manage members & billing',
@@ -58,6 +60,9 @@ export default function CollaboratorsPage() {
 
   const { data: orgs } = useQuery({ queryKey: ['orgs'], queryFn: listOrgs, enabled: !!user })
   const orgId = orgs?.[0]?._id
+  const orgName = orgs?.[0]?.name
+  // Only the owner and admins manage who joins
+  const canInvite = !orgs?.[0]?.myRole || ['owner', 'admin'].includes(orgs[0].myRole)
 
   const { data: members, isLoading: isLoadingMembers } = useQuery({
     queryKey: ['members', orgId],
@@ -187,6 +192,8 @@ export default function CollaboratorsPage() {
             )}
           </AnimatePresence>
 
+          {orgId && canInvite && <StaffInviteLinkCard orgId={orgId} orgName={orgName} />}
+
           {/* Active Members */}
           <section className="space-y-4">
             <div className="flex items-center gap-2 px-1">
@@ -278,7 +285,7 @@ export default function CollaboratorsPage() {
 
                   <div className="flex items-center justify-between pt-2 border-t border-white/5">
                     <span className="text-[11px] text-white/20 uppercase font-bold tracking-widest">
-                      Joined {new Date(member.joinedAt || member.createdAt).toLocaleDateString()}
+                      Joined {formatDate(member.joinedAt || member.createdAt)}
                     </span>
                     <button
                       onClick={() => {

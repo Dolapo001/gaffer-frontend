@@ -1,4 +1,5 @@
 import { asArray } from '@/lib/asArray'
+import { track } from '@/lib/analytics'
 import { api, ApiError } from '@/lib/api'
 import type { SquadRules } from '@/lib/squadRules'
 import type { JerseyPattern } from '@/components/jersey/jerseyUtils'
@@ -35,6 +36,9 @@ export interface FantasyGameweek {
   roundId: string
   name: string
   deadline: string
+  /** When squad changes for this gameweek close, worked out by the server from the first match's kickoff and the
+   *  organiser's lead time. Every countdown shows this. */
+  lockAt?: string | null
   lockStatus: 'open' | 'locked'
   // Scoring lifecycle — 'completed' is the reliable signal that a gameweek's
   // points are final. The backend never transitions lockStatus away from
@@ -42,6 +46,20 @@ export interface FantasyGameweek {
   completionStatus: 'pending' | 'scoring' | 'completed'
   gameweekNumber: number
   stage?: 'group_stage' | 'round_of_16' | 'quarter_finals' | 'semi_finals' | 'final'
+  /** The organiser's own rules for this round (anything missing follows the usual rules) */
+  rules?: Partial<GameweekRules>
+  /** What actually applies in this round. Missing on old servers. */
+  effectiveRules?: GameweekRules
+}
+
+export interface GameweekRules {
+  freeTransfers: number
+  unlimitedTransfers: boolean
+  maxPerClub: number
+  /** Points lost for each transfer beyond the free ones */
+  transferHit: number
+  /** Squads lock this many minutes before the round's first kick-off */
+  deadlineLeadMinutes: number
 }
 
 export interface StageRules {
@@ -68,10 +86,15 @@ export function getStageRules(stage?: string): StageRules {
 
 export interface FantasyPlayer {
   _id: string
+  /** False once the player is out of Fantasy (left their squad, or taken out by the organiser) */
+  isAvailable?: boolean
+  removedAt?: string | null
+  removedReason?: 'left_squad' | 'organiser' | null
   playerId: {
     _id: string
     firstName: string
     lastName: string
+    displayName?: string
     position?: string
     picture?: string
   }
@@ -100,8 +123,29 @@ export interface FantasyPlayer {
   totalPoints?: number
 }
 
+/** A place left empty because a player's position changed after the manager bought them */
+export interface PendingReplacement {
+  removedPlayerId: string
+  /** The player who was taken out */
+  name: string
+  /** The position to pick */
+  position: 'GK' | 'DEF' | 'MID' | 'FWD'
+  /** Their new position */
+  nowPlaysAs: string | null
+  /** What went back to the bank */
+  refund: number
+  wasCaptain: boolean
+  /** Where the empty place is */
+  slot?: 'xi' | 'bench'
+}
+
 export interface FantasyTeam {
   _id: string
+  /** Places to fill after a position change (free, no transfer used), and when squad changes close */
+  pendingReplacements?: PendingReplacement[]
+  replacementDeadline?: string | null
+  /** The empty places can be filled now; otherwise when the next gameweek opens */
+  replacementOpen?: boolean
   userId: string
   competitionId: string
   teamName: string
@@ -184,8 +228,55 @@ export async function enrollPlayers(
 // POST /fantasy/:competitionId/players/sync
 export async function syncTournamentPlayers(
   competitionId: string,
-): Promise<{ data: { enrolled: number; added: number; skipped: number; errors: unknown[] } }> {
+): Promise<{ data: {
+  enrolled: number; added: number; skipped: number; errors: unknown[]
+  /** Fantasy positions that changed with the squad, and how many managers' squads now need a Reset */
+  positionsChanged?: { fantasyPlayerId: string; from: string; to: string; squads: number }[]
+  positionsHeld?: { fantasyPlayerId: string; fantasyPosition: string; squadPosition: string; squads: number }[]
+  removed?: number
+  restored?: number
+} }> {
   return api.post(`/fantasy/${competitionId}/players/sync`)
+}
+
+export type FantasyPosition = 'GK' | 'DEF' | 'MID' | 'FWD'
+
+// PATCH /fantasy/:competitionId/players/:fantasyPlayerId/position (organisers): always changes; `brokenSquads` say how
+// many managers bought the player in the old position and now need a Reset
+export const setFantasyPosition = (competitionId: string, fantasyPlayerId: string, position: FantasyPosition) =>
+  api.patch<{ position: FantasyPosition; changed: boolean; brokenSquads?: number }>(`/fantasy/${competitionId}/players/${fantasyPlayerId}/position`, { position })
+
+/** Squads that no longer add up because a player's position changed after they were bought, and who to Reset. */
+export interface PositionProblems {
+  brokenSquads: number
+  players: {
+    fantasyPlayerId: string
+    name: string
+    team: string | null
+    /** Their Fantasy position now */
+    current: FantasyPosition
+    /** What managers bought them as: the empty place left by a Reset is for this position */
+    from: FantasyPosition
+    /** How many broken squads a Reset fixes */
+    squads: number
+    /** The app saw this change happen: almost certainly the right player */
+    recorded: boolean
+  }[]
+  /** Broken squads no recorded change explains: the organiser picks which player they changed */
+  unexplained: number
+  /** Squad changes are open now, so managers can fill the empty place straight away */
+  replacementOpen?: boolean
+}
+
+// POST /fantasy/:competitionId/players/:fantasyPlayerId/reset-position — the player leaves every squad that bought them
+// as `fromPosition` and no longer adds up; those managers get back what they paid and fill the place for free
+export const resetPlayerPosition = (competitionId: string, fantasyPlayerId: string, fromPosition: FantasyPosition) =>
+  api.post<{ removedFrom: number }>(`/fantasy/${competitionId}/players/${fantasyPlayerId}/reset-position`, { fromPosition })
+
+// GET /fantasy/:competitionId/players/position-problems (organisers)
+export async function getPositionProblems(competitionId: string): Promise<PositionProblems> {
+  const res = await api.get<{ data: PositionProblems }>(`/fantasy/${competitionId}/players/position-problems`)
+  return res.data ?? { brokenSquads: 0, players: [], unexplained: 0 }
 }
 
 // PATCH /fantasy/:competitionId/season/rules (organiser): squad size, bench, club limit, budget.
@@ -213,6 +304,16 @@ export async function updateFantasyScoring(
   return res.data
 }
 
+// PATCH /fantasy/:competitionId/gameweeks/:gameweekId/rules (organiser): the rules for one round
+export async function updateGameweekRules(
+  competitionId: string,
+  gameweekId: string,
+  changes: Partial<GameweekRules> & { reset?: boolean },
+): Promise<FantasyGameweek> {
+  const res = await api.patch<{ data: FantasyGameweek }>(`/fantasy/${competitionId}/gameweeks/${gameweekId}/rules`, changes)
+  return res.data
+}
+
 export interface FantasySyncStatus {
   /** Active players on the tournament's team rosters */
   rosterPlayers: number
@@ -234,6 +335,33 @@ export async function getFantasySyncStatus(competitionId: string): Promise<Fanta
 // Backend returns { data: FantasyGameweek[] } — one new gameweek per round
 // that doesn't already have one; rounds that already have a gameweek are
 // silently skipped (safe to call repeatedly as new rounds get added).
+/** What deleting a gameweek would remove, and how later gameweeks would be renumbered. */
+export interface GameweekDeletionPreview {
+  gameweek: { id: string; number: number; name: string }
+  removes: {
+    matches: number
+    playedMatches: number
+    managersWithPoints: number
+    transfers: number
+    chipsGivenBack: number
+    priceChanges: boolean
+  }
+  renumbers: { from: number; to: number; name: string; newName: string }[]
+  roundMissing: boolean
+  blockedReason: string | null
+  confirmWord: string
+}
+
+// GET /fantasy/:competitionId/gameweeks/:gameweekId/deletion-preview (organisation admins)
+export const previewGameweekDeletion = (competitionId: string, gameweekId: string) =>
+  api.get<GameweekDeletionPreview>(`/fantasy/${competitionId}/gameweeks/${gameweekId}/deletion-preview`)
+
+// DELETE /fantasy/:competitionId/gameweeks/:gameweekId?confirm=… — removes its matches, points and linked data
+export const deleteGameweek = (competitionId: string, gameweekId: string, confirm: string) =>
+  api.delete<{ message: string; renumbered: { from: number; to: number }[] }>(
+    `/fantasy/${competitionId}/gameweeks/${gameweekId}?confirm=${encodeURIComponent(confirm)}`,
+  )
+
 export async function createGameweeks(competitionId: string): Promise<FantasyGameweek[]> {
   const res = await api.post<{ data: FantasyGameweek[] }>(`/fantasy/${competitionId}/gameweeks`)
   return res.data
@@ -266,6 +394,10 @@ export async function listGameweeks(competitionId: string): Promise<FantasyGamew
 }
 
 // GET /fantasy/:competitionId/players
+// POST /fantasy/:competitionId/team/me/replacement — fills a place left empty by a position change (free)
+export const fillReplacement = (competitionId: string, playerInId: string, removedPlayerId?: string) =>
+  api.post<{ data: { stillWaiting: number } }>(`/fantasy/${competitionId}/team/me/replacement`, { playerInId, ...(removedPlayerId ? { removedPlayerId } : {}) })
+
 export async function listFantasyPlayers(
   competitionId: string,
   params?: { page?: number; pageSize?: number; position?: string; teamId?: string; sortBy?: 'price' | 'totalPoints'; maxPrice?: number },
@@ -330,7 +462,9 @@ export async function createFantasyTeam(
   competitionId: string,
   teamName: string,
 ): Promise<FantasyTeam> {
-  return api.post<FantasyTeam>(`/fantasy/${competitionId}/team`, { teamName })
+  const team = await api.post<FantasyTeam>(`/fantasy/${competitionId}/team`, { teamName })
+  track('fantasy_team_created')
+  return team
 }
 
 // GET /fantasy/:competitionId/team/me
@@ -388,7 +522,9 @@ export async function setSquad(
     viceCaptainId: string
   },
 ): Promise<FantasyTeam> {
-  return api.put<FantasyTeam>(`/fantasy/${competitionId}/team/squad`, payload)
+  const team = await api.put<FantasyTeam>(`/fantasy/${competitionId}/team/squad`, payload)
+  if (payload.captainId) track('captain_set')
+  return team
 }
 
 // POST /fantasy/:competitionId/team/transfers
@@ -404,7 +540,15 @@ export async function makeTransfer(
   coinCost?: number
   walletBalance?: number
 }> {
-  return api.post(`/fantasy/${competitionId}/team/transfers`, { playerInId, playerOutId })
+  const res = await api.post<{
+    message: string
+    cost: number
+    type: string
+    coinCost?: number
+    walletBalance?: number
+  }>(`/fantasy/${competitionId}/team/transfers`, { playerInId, playerOutId })
+  track('transfer_made')
+  return res
 }
 
 // POST /fantasy/:competitionId/team/chips
@@ -422,6 +566,68 @@ export async function getLeaderboard(
   page: number = 1,
 ): Promise<OverallLeaderboardResponse> {
   return api.get<OverallLeaderboardResponse>(`/fantasy/${competitionId}/leaderboard?page=${page}`)
+}
+
+export interface ManagerRow {
+  teamId: string
+  teamName: string
+  rank: number
+  totalPoints: number
+  lastGwPoints: number
+  manager: { id: string | null; name: string; avatarUrl: string | null }
+  isMine: boolean
+  /** Organisers only */
+  isComplete?: boolean
+  hidden?: boolean
+}
+
+export interface ManagersResponse {
+  data: ManagerRow[]
+  total: number
+  page: number
+  pageSize: number
+  isAdmin: boolean
+  /** Organisers only, first page: members who joined but have not picked a team */
+  withoutTeam?: Array<{ id: string | null; name: string }>
+}
+
+// GET /fantasy/:competitionId/managers: every manager, ranked, with search and paging
+export async function listManagers(competitionId: string, page = 1, q = ''): Promise<ManagersResponse> {
+  const qs = new URLSearchParams({ page: String(page) })
+  if (q) qs.set('q', q)
+  return api.get<ManagersResponse>(`/fantasy/${competitionId}/managers?${qs.toString()}`)
+}
+
+export interface ManagerPlayer {
+  id: string
+  /** 2 for the captain (3 with Triple Captain), 1 otherwise: the points shown already include it */
+  multiplier?: number
+  name: string
+  position: 'GK' | 'DEF' | 'MID' | 'FWD' | null
+  jerseyNumber: number | null
+  photoUrl: string | null
+  club: { name: string; shortName?: string; logoUrl?: string } | null
+  price: number | null
+  points: number
+  isCaptain: boolean
+  isViceCaptain: boolean
+}
+
+export interface ManagerTeamData {
+  team: { teamId: string; teamName: string; manager: { id: string | null; name: string; avatarUrl: string | null }; totalPoints: number; lastGwPoints: number; rank: number | null; isMine: boolean; isComplete: boolean }
+  isAdmin: boolean
+  squad: { live: boolean; gameweek: { id: string; name: string; number: number } | null; formation: string; startingXI: ManagerPlayer[]; bench: ManagerPlayer[] } | null
+  /** Why there is no squad to show */
+  squadHidden: string | null
+  history: Array<{ gameweekId: string; name: string; number: number; status: string; points: number; grossPoints: number; transferHit: number; benchBoost: boolean }>
+  gameweeks: Array<{ id: string; name: string; number: number }>
+}
+
+// GET /fantasy/:competitionId/managers/:teamId: one manager's team and history
+export async function getManagerTeam(competitionId: string, teamId: string, gameweekId?: string | null): Promise<ManagerTeamData> {
+  const qs = gameweekId ? `?gameweekId=${gameweekId}` : ''
+  const res = await api.get<{ data: ManagerTeamData }>(`/fantasy/${competitionId}/managers/${teamId}${qs}`)
+  return res.data
 }
 
 // GET /fantasy/:competitionId/leaderboard/gameweek/:gameweekId
@@ -463,6 +669,8 @@ export interface PlayerHistoryEntry {
   penaltySavePoints?: number
   savePoints?: number
   bonusPoints?: number
+  /** Points from match statistics (shots on target, key passes...) */
+  statsPoints?: number
 }
 
 // GET /fantasy/:competitionId/players/:fantasyPlayerId/history
@@ -484,6 +692,7 @@ export interface GameweekTopPlayer {
     _id: string
     firstName: string
     lastName: string
+    displayName?: string
     picture?: string
   }
   team: {
@@ -525,3 +734,30 @@ export const SQUAD_RULES = {
   maxPerTeam: 3,
   benchSlot4: 'GK' as const, // last bench slot must be GK
 } as const
+
+/** A player out of Fantasy, as the organiser sees them. */
+export interface RemovedFantasyPlayer {
+  id: string
+  name: string
+  team: string | null
+  position: string
+  /** left_squad: left their team's squad (comes back if they rejoin). organiser: taken out by the organiser. */
+  reason: 'left_squad' | 'organiser' | null
+  removedAt: string
+  /** Managers who still have the player in their squad (they can replace them for free) */
+  managersWithPlayer: number
+}
+
+// GET /fantasy/:competitionId/players/removed (organisers)
+export async function listRemovedFantasyPlayers(competitionId: string): Promise<RemovedFantasyPlayer[]> {
+  const res = await api.get<{ data: RemovedFantasyPlayer[] }>(`/fantasy/${competitionId}/players/removed`)
+  return res.data ?? []
+}
+
+// POST /fantasy/:competitionId/players/:fantasyPlayerId/remove — take a player out of Fantasy (organisers)
+export const removeFantasyPlayer = (competitionId: string, fantasyPlayerId: string) =>
+  api.post<{ removed: number; managersTold: number }>(`/fantasy/${competitionId}/players/${fantasyPlayerId}/remove`)
+
+// POST /fantasy/:competitionId/players/:fantasyPlayerId/restore — bring a removed player back (organisers)
+export const restoreFantasyPlayer = (competitionId: string, fantasyPlayerId: string) =>
+  api.post<{ restored: number }>(`/fantasy/${competitionId}/players/${fantasyPlayerId}/restore`)

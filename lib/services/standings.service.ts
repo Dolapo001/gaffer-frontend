@@ -18,6 +18,8 @@ export interface Standing {
   goalsAgainst: number
   goalDifference: number
   points: number
+  /** Set while this team is playing: the live score counts in the row */
+  live?: { fixtureId: string; score: string; opponentId: string; result: 'W' | 'D' | 'L' } | null
 }
 
 export interface StandingsResponse {
@@ -25,6 +27,8 @@ export interface StandingsResponse {
   total: number
   page: number
   pageSize: number
+  /** A match in this competition is being played right now */
+  live?: boolean
 }
 
 // GET /competitions/:competitionId/standings — PUBLIC

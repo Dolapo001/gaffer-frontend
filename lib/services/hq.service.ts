@@ -3,10 +3,24 @@ import { api } from '@/lib/api'
 export type VerificationStatus = 'draft' | 'pending' | 'approved' | 'rejected'
 export type LifecycleStatus = 'active' | 'inactive' | 'suspended' | 'deleted'
 
+export interface HqTraffic {
+  days: number
+  today: { visitors: number; newVisitors: number; sessions: number; pageviews: number }
+  uniqueVisitors: number
+  pageviews: number
+  daily: { day: string; visitors: number; newVisitors: number; pageviews: number; sessions: number }[]
+  topPages: { path: string; views: number }[]
+  sources: { source: string; visitors: number }[]
+  devices: Record<string, number>
+  actions: { name: string; count: number; visitors: number }[]
+  funnel: { key: string; label: string; visitors: number; percentOfFirst: number }[]
+}
+
 export interface HqStats {
   users: { total: number; today: number; last7Days: number; last30Days: number; organisationOwners: number }
   organisations: { pending: number; approved: number; rejected: number; draft: number; suspended: number; deleted: number }
-  leagues: { total: number; byStatus: Record<string, number>; playersJoined: number; fantasyTeams: number }
+  leagues: { total: number; byStatus: Record<string, number>; playersJoined: number; leagueJoins?: number; peopleInLeagues?: number; fantasyTeams: number }
+  squad?: { players: number; withAccount: number; withoutAccount: number }
   signupsByDay: { date: string; signups: number }[]
 }
 
@@ -158,8 +172,33 @@ export interface HqTournament {
   hiddenReason: string | null
   organisation: { id: string; name: string; handle: string } | null
   playersJoined: number
+  fantasyManagers?: number
   startDate: string | null
   createdAt: string
+}
+
+type Day = { day: string; count: number }
+
+export interface HqTournamentReport {
+  report: {
+    tournament: { id: string; name: string; status: string; startDate: string | null; endDate: string | null; organisation: string | null }
+    joins: { total: number; newAccounts: number; firstDay: Day | null; peakDay: Day | null; perDay: (Day & { cumulative: number })[] }
+    fantasy: {
+      teamsStarted: number; completeTeams: number; completionRate: number; joinedButNoTeam: number; perDay: Day[]
+      transfers: { total: number; managers: number }
+      chips: { total: number; managers: number; byType: Record<string, number> }
+      points: { average: number; median: number; highest: number; lowest: number }
+      rounds: { name: string; teamsScored: number; average: number; highest: number }[]
+      top: { rank: number; manager: string; team: string; points: number }[]
+    }
+    activity: { note: string; perDay: Day[]; peak: Day | null; averagePerDay: number; visitorsPerDay: Day[]; visitorsNote: string }
+    football: {
+      teams: number; groups: { name: string; teams: string[] }[]
+      matches: { total: number; completed: number; live: number; scheduled: number }
+      goals: number; avgGoals: number; draws: number; decidedByPenalties: number; matchDays: Day[]
+    }
+  }
+  summary: string
 }
 
 export interface HqPaymentsSummary {
@@ -226,9 +265,70 @@ function qs(params: Record<string, string | number | undefined>) {
   return s ? `?${s}` : ''
 }
 
+export interface HqDupPlayer {
+  id: string
+  name: string
+  nickname: string | null
+  email: string | null
+  phone: string | null
+  photoUrl: string | null
+  position: string | null
+  hasAccount: boolean
+  teams: { team: string; tournament: string | null }[]
+  matches: number
+  goals: number
+  createdAt: string
+}
+
+export interface HqDuplicatePair {
+  a: HqDupPlayer
+  b: HqDupPlayer
+  reasons: ('email' | 'phone' | 'name')[]
+  strength: 'strong' | 'name only'
+  canMerge: boolean
+  sharedTournaments: string[]
+}
+
+export interface HqPlayerMerge {
+  id: string
+  keepId: string
+  keepName: string
+  mergedName: string
+  reasons: string[]
+  by: string | null
+  at: string
+  undoneAt: string | null
+  canUndo: boolean
+}
+
+export interface HqInsightRow { playerId: string; name: string; team: string | null; position: string | null; count: number; pct: number }
+
+export interface HqFantasyInsights {
+  tournament: string
+  gameweeks: { id: string; number: number; name: string; locked: boolean; deadline: string }[]
+  /** The gameweek the lists are for. `frozen` numbers come from squads saved at the deadline and never change; `live` ones are still moving. */
+  gameweek: { id: string; number: number; name: string; basis: 'frozen' | 'live' } | null
+  managers: number
+  transferCount?: number
+  mostOwned: HqInsightRow[]
+  mostCaptained: HqInsightRow[]
+  transfersIn: HqInsightRow[]
+  transfersOut: HqInsightRow[]
+}
+
 export const hqService = {
   me: () => api.get<{ admin: { userId: string; email: string } }>('/platform/me'),
   stats: () => api.get<HqStats>('/platform/stats'),
+  fantasyInsights: (id: string, gameweekId?: string) =>
+    api.get<HqFantasyInsights>(`/platform/tournaments/${id}/fantasy-insights${gameweekId ? `?gameweek=${gameweekId}` : ''}`),
+  tournamentReport: (id: string) => api.get<HqTournamentReport>(`/platform/tournaments/${id}/report`),
+  duplicatePlayers: (page = 1) => api.get<{ pairs: HqDuplicatePair[]; total: number; page: number; pageSize: number }>(`/platform/players/duplicates?page=${page}`),
+  playerMerges: () => api.get<{ merges: HqPlayerMerge[] }>('/platform/players/merges'),
+  mergePlayers: (keepId: string, mergeId: string, reasons: string[]) =>
+    api.post<{ mergeId: string; kept: { id: string; name: string }; merged: { id: string; name: string }; moved: number }>('/platform/players/merge', { keepId, mergeId, reasons }),
+  undoPlayerMerge: (id: string) => api.post<{ message: string }>(`/platform/players/merges/${id}/undo`),
+  dismissDuplicate: (a: string, b: string) => api.post<{ message: string }>('/platform/players/duplicates/dismiss', { a, b }),
+  traffic: (days = 30) => api.get<HqTraffic>(`/platform/traffic?days=${days}`),
 
   listOrgs: (f: { verificationStatus?: VerificationStatus; lifecycleStatus?: LifecycleStatus; q?: string; page?: number }) =>
     api.get<HqOrgList>(`/platform/orgs${qs(f)}`),
@@ -278,6 +378,7 @@ export const hqService = {
   listTournaments: (f: { q?: string; status?: string; hidden?: string; page?: number }) =>
     api.get<{ tournaments: HqTournament[]; total: number; page: number; pageSize: number }>(`/platform/tournaments${qs(f)}`),
   hideTournament: (id: string, reason?: string) => api.post<{ tournament: HqTournament }>(`/platform/tournaments/${id}/hide`, { reason }),
+  setRecap: (id: string, enabled: boolean) => api.post<{ name: string; enabled: boolean; managers: number }>(`/platform/tournaments/${id}/recap`, { enabled }),
   unhideTournament: (id: string) => api.post<{ tournament: HqTournament }>(`/platform/tournaments/${id}/unhide`),
   deleteTournament: (id: string, confirmName: string) => api.post<{ ok: boolean }>(`/platform/tournaments/${id}/delete`, { confirmName }),
 

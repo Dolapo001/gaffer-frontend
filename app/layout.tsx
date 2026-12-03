@@ -1,12 +1,14 @@
 import type { Metadata, Viewport } from 'next'
 import { Chakra_Petch } from 'next/font/google'
 import { PWAProvider } from '@/components/PWAProvider'
+import { AnalyticsProvider } from '@/components/AnalyticsProvider'
 import { AuthProvider } from '@/components/AuthProvider'
 import { BrowserProtection } from '@/components/BrowserProtection'
 import { ToastContainer } from '@/components/ToastContainer'
 import { QueryProvider } from '@/components/QueryProvider'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { GoogleAuthProvider } from '@/components/GoogleAuthProvider'
+import { SITE_NAME, SITE_URL, SITE_TAGLINE, SITE_DESCRIPTION } from '@/lib/site'
 import './globals.css'
 
 const chakraPetch = Chakra_Petch({
@@ -17,10 +19,17 @@ const chakraPetch = Chakra_Petch({
 })
 
 export const metadata: Metadata = {
-  title: 'The GAFFER — Dominate The Field',
-  description:
-    'Manage your personal sporting activities and sports organizations with GAFFER.',
+  metadataBase: new URL(SITE_URL),
+  title: { default: `${SITE_NAME}: ${SITE_TAGLINE}`, template: `%s` },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  authors: [{ name: SITE_NAME }],
+  category: 'Sports',
   manifest: '/manifest.json',
+  icons: {
+    icon: '/icons/icon-192x192.png',
+    apple: '/icons/icon-180x180.png',
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
@@ -30,9 +39,19 @@ export const metadata: Metadata = {
     telephone: false,
   },
   openGraph: {
-    title: 'The GAFFER',
-    description: 'Manage your personal sporting activities and sports organizations.',
+    title: `${SITE_NAME}: ${SITE_TAGLINE}`,
+    description: SITE_DESCRIPTION,
     type: 'website',
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    locale: 'en_NG',
+    images: [{ url: '/og-gaffer.webp', width: 1200, height: 630, alt: `${SITE_NAME}: ${SITE_TAGLINE}` }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: `${SITE_NAME}: ${SITE_TAGLINE}`,
+    description: SITE_DESCRIPTION,
+    images: ['/og-gaffer.webp'],
   },
 }
 
@@ -50,9 +69,32 @@ export default function RootLayout({
 }: {
   children: React.ReactNode
 }) {
+  const structuredData = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Organization',
+        name: SITE_NAME,
+        alternateName: ['The Gaffer', 'Gaffer Football'],
+        url: SITE_URL,
+        logo: `${SITE_URL}/og-gaffer.webp`,
+      },
+      { '@type': 'WebSite', name: SITE_NAME, alternateName: 'The Gaffer', url: SITE_URL },
+      {
+        '@type': 'SoftwareApplication',
+        name: SITE_NAME,
+        applicationCategory: 'SportsApplication',
+        operatingSystem: 'Web',
+        description: SITE_DESCRIPTION,
+        url: SITE_URL,
+      },
+    ],
+  }
+
   return (
     <html lang="en" className={chakraPetch.variable}>
       <head>
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }} />
         {/* Barlow & Poppins still loaded via Google Fonts link for font-display / font-body overrides */}
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -72,6 +114,7 @@ export default function RootLayout({
         <GoogleAuthProvider>
         <QueryProvider>
           <PWAProvider>
+            <AnalyticsProvider />
             <AuthProvider>
               <BrowserProtection>
                 <ErrorBoundary>

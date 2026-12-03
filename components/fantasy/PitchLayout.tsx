@@ -5,6 +5,7 @@ import { PitchPlayerCard, type JerseyProps } from './PitchPlayerCard'
 import { EmptySlotCard } from './EmptySlotCard'
 import { normalizeJerseyConfig } from '@/components/jersey/jerseyUtils'
 import { STANDARD_RULES, type SquadRules } from '@/lib/squadRules'
+import { fixtureLabel } from '@/lib/playerDisplay'
 
 /** Always returns a JerseyProps — uses team.jersey if present, falls back to teamColor solid kit */
 function toJersey(player: FantasySquadPlayer): JerseyProps {
@@ -22,14 +23,11 @@ function toJersey(player: FantasySquadPlayer): JerseyProps {
  * (e.g. the squad-builder screen, which isn't scoped to any gameweek).
  */
 function getFixtureLabel(player: FantasySquadPlayer, fixtureLabelByTeamId?: Record<string, string | null>): string {
+  if (player.isRemoved) return 'Left'
   if (fixtureLabelByTeamId && player.teamId && player.teamId in fixtureLabelByTeamId) {
     return fixtureLabelByTeamId[player.teamId!] ?? player.teamCode
   }
-  const next = player.nextFixtures[0]
-  if (!next) return player.teamCode
-  const oppCode = next.awayCode === player.teamCode ? next.homeCode : next.awayCode
-  const isHome = next.homeCode === player.teamCode
-  return `${oppCode} (${isHome ? 'H' : 'A'})`
+  return fixtureLabel(player.nextFixtures[0], player.teamCode) ?? player.teamCode
 }
 
 // ─── Pitch SVG markings ───────────────────────────────────────────────────────
@@ -145,7 +143,18 @@ interface PitchLayoutProps {
   pointsByPlayerId?: Record<string, number | null>
   /** This gameweek's opponent per team _id (null = no fixture that round = TBC). Omit to fall back to "next fixture anywhere". */
   fixtureLabelByTeamId?: Record<string, string | null>
+  /** Places left empty in a saved squad (a player's position changed): shown in their row with an Add button */
+  emptyPlaces?: EmptyPlace[]
 }
+
+/** An empty place in a saved squad, with what to do when it is tapped. */
+export interface EmptyPlace {
+  key: string
+  position: 'GK' | 'DEF' | 'MID' | 'FWD'
+  onAdd: () => void
+}
+
+const ROW_OF: Record<EmptyPlace['position'], number> = { GK: 3, DEF: 2, MID: 1, FWD: 0 }
 
 export function PitchLayout({
   pitchPlayers,
@@ -158,6 +167,7 @@ export function PitchLayout({
   className,
   pointsByPlayerId,
   fixtureLabelByTeamId,
+  emptyPlaces = [],
 }: PitchLayoutProps) {
   // Define fixed slots for selection mode
   // Row 3: GK (2 slots)
@@ -191,14 +201,18 @@ export function PitchLayout({
         players: playersInRow,
         totalSlots: config?.count || 0,
         position: config?.position || '',
+        empty: emptyPlaces.filter((e) => ROW_OF[e.position] === row),
       }
     })
     // A row with nothing to show takes no space, so the others spread over the pitch
-    .filter((r) => (selectionMode ? r.totalSlots > 0 || r.players.length > 0 : r.players.length > 0))
+    .filter((r) => (selectionMode ? r.totalSlots > 0 || r.players.length > 0 : r.players.length > 0 || r.empty.length > 0))
 
   return (
-    <div className={className ?? "relative w-full aspect-[4/5]"}>
+    // A grid cell holding both a 4:5 spacer and the rows: the pitch keeps its shape, but grows when the rows
+    // need more room instead of letting the bottom row spill off it.
+    <div className={className ?? "relative grid w-full grid-cols-[minmax(0,1fr)]"}>
       <PitchMarkings />
+      {!className && <div aria-hidden className="col-start-1 row-start-1 aspect-[4/5] w-full" />}
 
       {/* Player rows */}
       {/*
@@ -208,9 +222,9 @@ export function PitchLayout({
         pt-6 pb-8       — leaves the goal area and centre circle visible
         gap-2 per row   — 8 px between players; 5×64 + 4×8 = 352px fits 360px screens
       */}
-      <div className="absolute inset-0 flex flex-col justify-around gap-[6px] pt-6 pb-8 px-2">
+      <div className={className ? "absolute inset-0 flex flex-col justify-around gap-[6px] pt-6 pb-8 px-2" : "relative col-start-1 row-start-1 flex flex-col justify-around gap-3 pt-6 pb-8 px-1"}>
         {rows.map((rowData, ri) => (
-          <div key={ri} className="flex flex-row justify-center gap-2 w-full">
+          <div key={ri} className="flex w-full flex-row justify-center gap-1.5">
             {selectionMode ? (
               // In selection mode, we show all slots
               Array.from({ length: rowData.totalSlots }).map((_, si) => {
@@ -242,8 +256,8 @@ export function PitchLayout({
                 )
               })
             ) : (
-              // In normal mode, only show players
-              rowData.players.map((player) => (
+              // In normal mode, the players, then any place left empty by a position change
+              [...rowData.players.map((player) => (
                 <PitchPlayerCard
                   key={player.id}
                   playerName={player.shortName}
@@ -256,7 +270,9 @@ export function PitchLayout({
                   captaincy={player.isCaptain ? 'C' : player.isViceCaptain ? 'V' : null}
                   points={pointsByPlayerId?.[player.id] ?? null}
                 />
-              ))
+              )), ...rowData.empty.map((e) => (
+                <EmptySlotCard key={e.key} position={e.position} onClick={e.onAdd} />
+              ))]
             )}
           </div>
         ))}

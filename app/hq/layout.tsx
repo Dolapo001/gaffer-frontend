@@ -7,8 +7,10 @@ import { useAuthStore } from '@/store/authStore'
 
 const NAV = [
   { href: '/hq', label: 'Overview' },
+  { href: '/hq/traffic', label: 'Traffic' },
   { href: '/hq/organisations', label: 'Organisations' },
   { href: '/hq/users', label: 'Users' },
+  { href: '/hq/players', label: 'Players' },
   { href: '/hq/tournaments', label: 'Tournaments' },
   { href: '/hq/payments', label: 'Payments' },
   { href: '/hq/content', label: 'Moderation' },
@@ -49,7 +51,7 @@ export default function HqLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-gaffer-bg text-white md:flex">
+    <div className="min-h-screen bg-gaffer-bg text-white md:flex [&_button]:whitespace-nowrap">
       <aside className="md:w-60 md:min-h-screen md:border-r border-b md:border-b-0 border-gaffer-border bg-gaffer-surface">
         <div className="flex items-center justify-between md:block px-4 py-4">
           <div>
