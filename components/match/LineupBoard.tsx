@@ -6,12 +6,12 @@
  * labels, tiny event marks, then the substitutes for either team.
  */
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { calculatePlayerRating, eventsForPlayer } from '@/lib/ratingsEngine'
 import { zonesFromString } from '@/lib/lineupFormation'
 import { TeamBadge } from '@/components/ui/TeamBadge'
 import { Avatar, PitchMarkings, RatingPill } from './PitchKit'
 import type { LineupPlayer, TeamLineupData } from './MatchLineupPitch'
+import { MatchPlayerSheet } from './MatchPlayerSheet'
 
 type Side = 'home' | 'away'
 const idOf = (v: any) => (v && typeof v === 'object' ? String(v._id) : v ? String(v) : '')
@@ -108,10 +108,9 @@ function TeamStrip({ team }: { team: TeamLineupData }) {
   )
 }
 
-function SubstitutesCard({ home, away, events }: { home: TeamLineupData; away: TeamLineupData; events: any[] }) {
+function SubstitutesCard({ home, away, events, onOpen }: { home: TeamLineupData; away: TeamLineupData; events: any[]; onOpen: (p: LineupPlayer, side: Side, rating: number | null) => void }) {
   const [side, setSide] = useState<Side>('home')
   const team = side === 'home' ? home : away
-  const router = useRouter()
   const cameOn = (p: LineupPlayer) => events.find((e: any) => ['sub', 'substitution'].includes(String(e.type || e.rawType).toLowerCase()) && idOf(e.playerInId || e.relatedPlayerId) === String(p.id))
   const bench = team.bench || []
   // Substitutes who came on are rated like starters: the organiser's rating, or one worked out from what they did
@@ -163,7 +162,7 @@ function SubstitutesCard({ home, away, events }: { home: TeamLineupData; away: T
             const on = cameOn(p)
             return (
               <li key={p.id} className="border-t border-white/[0.06] first:border-t-0">
-                <button type="button" onClick={() => router.push(`/app/player/${p.id}`)} className="flex w-full items-center gap-3 py-2.5 text-left">
+                <button type="button" onClick={() => onOpen(p, side, on ? subLine(p).rating : null)} className="flex w-full items-center gap-3 py-2.5 text-left">
                   <Avatar photoUrl={p.photoUrl} size={36} />
                   <span className="w-6 shrink-0 text-right font-body text-[14px] tabular-nums text-white/50">{p.jerseyNumber}</span>
                   <span className="min-w-0 flex-1 truncate font-body text-[15px] font-medium text-white">{p.fullName || p.name}</span>
@@ -188,14 +187,14 @@ function SubstitutesCard({ home, away, events }: { home: TeamLineupData; away: T
   )
 }
 
-export function LineupBoard({ home, away, events: rawEvents = [], isLive = false }: { home: TeamLineupData; away: TeamLineupData; events?: any[]; isLive?: boolean }) {
+export function LineupBoard({ home, away, events: rawEvents = [], isLive = false, fixtureId }: { home: TeamLineupData; away: TeamLineupData; events?: any[]; isLive?: boolean; fixtureId?: string }) {
+  const [open, setOpen] = useState<{ player: LineupPlayer; side: Side; rating: number | null } | null>(null)
   // The match feed calls every booking "card"; name the colour so the marks and ratings see it
   const events = rawEvents.map((e: any) => {
     if (String(e.type) !== 'card' || e.rawType) return e
     const text = String(e.commentaryText || e.description || e.text || '').toLowerCase()
     return { ...e, rawType: /red card|second yellow|sent off/.test(text) ? 'red_card' : 'yellow_card' }
   })
-  const router = useRouter()
   const started = events.length > 0 || isLive
   const ratingOf = (p: LineupPlayer): number | null => {
     if (p.rating != null && !Number.isNaN(p.rating)) return p.rating
@@ -213,7 +212,7 @@ export function LineupBoard({ home, away, events: rawEvents = [], isLive = false
   const awayRows = rowsOf(away).reverse() // attack nearest the halfway line, goalkeeper at the bottom
   const hasAny = home.starters.length > 0 || away.starters.length > 0
 
-  const Row = ({ players }: { players: LineupPlayer[] }) => (
+  const Row = ({ players, side }: { players: LineupPlayer[]; side: Side }) => (
     <div className="flex h-[104px] items-start justify-evenly">
       {players.map((p) => (
         <PlayerSpot
@@ -222,7 +221,7 @@ export function LineupBoard({ home, away, events: rawEvents = [], isLive = false
           rating={ratings.get(String(p.id)) ?? null}
           marks={marksFor(p, events)}
           best={bestId === String(p.id)}
-          onOpen={() => router.push(`/app/player/${p.id}`)}
+          onOpen={() => setOpen({ player: p, side, rating: ratings.get(String(p.id)) ?? null })}
         />
       ))}
     </div>
@@ -235,10 +234,10 @@ export function LineupBoard({ home, away, events: rawEvents = [], isLive = false
         <div className="relative mx-2 bg-[#1B1D25]">
           <PitchMarkings />
           <div className="relative pt-3">
-            {home.starters.length ? homeRows.map((r, i) => <Row key={`h${i}`} players={r} />) : <EmptyHalf name={home.teamName} isLive={isLive} />}
+            {home.starters.length ? homeRows.map((r, i) => <Row key={`h${i}`} players={r} side="home" />) : <EmptyHalf name={home.teamName} isLive={isLive} />}
           </div>
           <div className="relative">
-            {away.starters.length ? awayRows.map((r, i) => <Row key={`a${i}`} players={r} />) : <EmptyHalf name={away.teamName} isLive={isLive} />}
+            {away.starters.length ? awayRows.map((r, i) => <Row key={`a${i}`} players={r} side="away" />) : <EmptyHalf name={away.teamName} isLive={isLive} />}
           </div>
         </div>
       ) : (
@@ -246,8 +245,18 @@ export function LineupBoard({ home, away, events: rawEvents = [], isLive = false
       )}
       <TeamStrip team={away} />
       <div className="mx-3 mt-3">
-        <SubstitutesCard home={home} away={away} events={events} />
+        <SubstitutesCard home={home} away={away} events={events} onOpen={(player, side, rating) => setOpen({ player, side, rating })} />
       </div>
+      {open && (
+        <MatchPlayerSheet
+          fixtureId={fixtureId}
+          player={open.player}
+          team={open.side === 'home' ? home : away}
+          rating={open.rating}
+          events={events}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </div>
   )
 }

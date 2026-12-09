@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { Zap } from 'lucide-react'
 import { onSocketInitialized } from '@/hooks/useNotificationSocket'
 
@@ -33,6 +34,17 @@ export function MyTeamTab({ competitionId }: { competitionId: string }) {
   // The empty place being filled after a position change
   const [replacing, setReplacing] = useState<PendingReplacement | null>(null)
   const [transferPlayerOutId, setTransferPlayerOutId] = useState<string | null>(null)
+
+  // ?transferOut=<fantasyPlayerId>: another screen (Stats) asked to start a transfer for this player
+  const searchParams = useSearchParams()
+  const router = useRouter()
+  const transferOutParam = searchParams.get('transferOut')
+  useEffect(() => {
+    if (!transferOutParam) return
+    setTransferPlayerOutId(transferOutParam)
+    setTransfersOpen(true)
+    router.replace(`/app/fantasy/${competitionId}/team`)
+  }, [transferOutParam, competitionId, router])
   const [chipStoreOpen, setChipStoreOpen] = useState(false)
 
   const selectedPlayerId = useFantasyStore((s) => s.selectedPlayerId)

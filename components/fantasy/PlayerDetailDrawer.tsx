@@ -1,5 +1,6 @@
 'use client'
 
+import { GameweekPointsTable } from './GameweekPointsTable'
 import { PlayerAvatar } from '@/components/fantasy/PlayerAvatar'
 import React, { useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -168,11 +169,18 @@ interface PlayerDetailDrawerProps {
   onClose: () => void
   /** Called instead of navigating to a separate route — the host screen opens its own Transfers panel. */
   onTransfer?: (playerId: string) => void
+  /** Called for Sub Out after the store is told who's coming off — screens other than My Team use it to go there. */
+  onSubOut?: (playerId: string) => void
+  /** The competition whose fantasy history to show. Defaults to the one the fantasy store holds. */
+  competitionId?: string
+  /** Captain / Sub / Transfer buttons. Off for players opened from outside the manager's squad. */
+  showActions?: boolean
 }
 
-export function PlayerDetailDrawer({ player, gameweekId, onClose, onTransfer }: PlayerDetailDrawerProps) {
+export function PlayerDetailDrawer({ player, gameweekId, onClose, onTransfer, onSubOut, competitionId: competitionIdProp, showActions = true }: PlayerDetailDrawerProps) {
   const { hideNavbar, showNavbar } = useUIStore()
-  const competitionId = useFantasyStore((s) => s.competitionId)
+  const storeCompetitionId = useFantasyStore((s) => s.competitionId)
+  const competitionId = competitionIdProp ?? storeCompetitionId
   const toast = useToastStore()
   const qc = useQueryClient()
 
@@ -304,126 +312,21 @@ export function PlayerDetailDrawer({ player, gameweekId, onClose, onTransfer }: 
                 {/* Point History Graph */}
                 <PointHistoryGraph history={history ?? []} />
 
-                {/* Condition A: Historical Gameweek View */}
+                {/* Condition A: one gameweek, line by line */}
                 {gameweekId && gwStats && (
-                  <div className="mb-4 bg-[#1e2130] rounded-[16px] p-5 shadow-md mt-4">
-                    <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/5">
-                      <span className="text-white font-bold tracking-wide">Gameweek {gwStats.gameweekId?.gameweekNumber ?? '–'} Stats</span>
-                      <span className="text-gaffer-orange font-bold text-xl">{gwStats.totalPoints} pts</span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-y-5 gap-x-4">
-                      <div className="flex flex-col gap-1">
-                        <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Goals</span>
-                        <span className="text-white text-lg font-bold">
-                          {gwStats.goalsScored} {!!gwStats.goalPoints && <span className="text-gaffer-orange text-[14px] font-semibold ml-1">({gwStats.goalPoints > 0 ? '+' : ''}{gwStats.goalPoints} pts)</span>}
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Assists</span>
-                        <span className="text-white text-lg font-bold">
-                          {gwStats.assists} {!!gwStats.assistPoints && <span className="text-gaffer-orange text-[14px] font-semibold ml-1">({gwStats.assistPoints > 0 ? '+' : ''}{gwStats.assistPoints} pts)</span>}
-                        </span>
-                      </div>
-                      
-                      {!!gwStats.cleanSheetPoints && gwStats.cleanSheetPoints > 0 && (
-                        <div className="flex flex-col gap-1">
-                          <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Clean Sheet</span>
-                          <span className="text-white text-lg font-bold">
-                            Yes <span className="text-gaffer-orange text-[14px] font-semibold ml-1">(+{gwStats.cleanSheetPoints} pts)</span>
-                          </span>
-                        </div>
-                      )}
+                  <GameweekPointsTable entry={gwStats} title={'Points breakdown (Gameweek ' + (gwStats.gameweekId?.gameweekNumber ?? '–') + ')'} />
+                )}
 
-                      {!!gwStats.savePoints && gwStats.savePoints > 0 && (
-                        <div className="flex flex-col gap-1">
-                          <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Saves</span>
-                          <span className="text-white text-lg font-bold">
-                            <span className="text-gaffer-orange text-[14px] font-semibold">+{gwStats.savePoints} pts</span>
-                          </span>
-                        </div>
-                      )}
-
-                      {!!gwStats.penaltySavePoints && gwStats.penaltySavePoints > 0 && (
-                        <div className="flex flex-col gap-1">
-                          <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Penalty Saved</span>
-                          <span className="text-white text-lg font-bold">
-                            <span className="text-gaffer-orange text-[14px] font-semibold">+{gwStats.penaltySavePoints} pts</span>
-                          </span>
-                        </div>
-                      )}
-
-                      {!!gwStats.penaltyMissPoints && gwStats.penaltyMissPoints < 0 && (
-                        <div className="flex flex-col gap-1">
-                          <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Penalty Missed</span>
-                          <span className="text-white text-lg font-bold text-red-400">
-                            {gwStats.penaltyMissPoints} pts
-                          </span>
-                        </div>
-                      )}
-
-                      {!!gwStats.bonusPoints && gwStats.bonusPoints > 0 && (
-                        <div className="flex flex-col gap-1">
-                          <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Man of the Match</span>
-                          <span className="text-white text-lg font-bold">
-                            <span className="text-gaffer-orange text-[14px] font-semibold">+{gwStats.bonusPoints} pts</span>
-                          </span>
-                        </div>
-                      )}
-
-                      {!!gwStats.statsPoints && (
-                        <div className="flex flex-col gap-1">
-                          <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Match stats</span>
-                          <span className={`text-lg font-bold ${gwStats.statsPoints > 0 ? 'text-white' : 'text-red-400'}`}>
-                            {gwStats.statsPoints > 0
-                              ? <span className="text-gaffer-orange text-[14px] font-semibold">+{gwStats.statsPoints} pts</span>
-                              : `${gwStats.statsPoints} pts`}
-                          </span>
-                        </div>
-                      )}
-
-                      {!!gwStats.goalsConcededPoints && gwStats.goalsConcededPoints < 0 && (
-                        <div className="flex flex-col gap-1">
-                          <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Goals Conceded</span>
-                          <span className="text-white text-lg font-bold text-red-400">
-                            {gwStats.goalsConcededPoints} pts
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="flex flex-col gap-1">
-                        <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Yellow Cards</span>
-                        <span className="text-white text-lg font-bold">
-                          {gwStats.yellowCards} {!!gwStats.yellowCardPoints && <span className="text-red-400 text-[14px] font-semibold ml-1">({gwStats.yellowCardPoints} pts)</span>}
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Red Cards</span>
-                        <span className="text-white text-lg font-bold">
-                          {gwStats.redCards} {!!gwStats.redCardPoints && <span className="text-red-400 text-[14px] font-semibold ml-1">({gwStats.redCardPoints} pts)</span>}
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Own Goals</span>
-                        <span className="text-white text-lg font-bold">
-                          {gwStats.ownGoals} {!!gwStats.ownGoalPoints && <span className="text-red-400 text-[14px] font-semibold ml-1">({gwStats.ownGoalPoints} pts)</span>}
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <span className="text-gray-400 text-[10px] uppercase tracking-wider font-medium">Appeared</span>
-                        <span className="text-white text-lg font-bold">
-                          {gwStats.appeared ? 'Yes' : 'No'}
-                          {!!gwStats.appearancePoints && <span className="text-gaffer-orange text-[14px] font-semibold ml-1">(+{gwStats.appearancePoints} pts)</span>}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
+                {/* Otherwise (squad view, or a gameweek with no points yet) lead with the latest gameweek played */}
+                {!gwStats && recentHistory[0] && (
+                  <GameweekPointsTable entry={recentHistory[0]} title={'Points breakdown (Gameweek ' + (recentHistory[0].gameweekId?.gameweekNumber ?? '–') + ')'} />
                 )}
 
                 {/* Condition B: Active Squad View (Recent Form & Next Match) */}
                 {!gameweekId && recentHistory.length > 0 && (
                   <div className="mb-4">
                     <div className="flex items-center justify-between mb-2 mt-4">
-                      <span className="text-white text-sm font-medium tracking-wide">Points breakdown</span>
+                      <span className="text-white text-sm font-medium tracking-wide">Recent gameweeks</span>
                       <span className="text-white text-sm font-medium tracking-wide pl-2">Points</span>
                     </div>
                     <div className="space-y-2.5">
@@ -472,6 +375,7 @@ export function PlayerDetailDrawer({ player, gameweekId, onClose, onTransfer }: 
               </div>
 
               {/* Action buttons — sticky at bottom of sheet */}
+              {!showActions ? <div className="pb-[max(20px,env(safe-area-inset-bottom))]" /> : (
               <div className="sticky bottom-0 bg-[#2b2d3c] px-6 pt-3 pb-[max(20px,env(safe-area-inset-bottom))]">
                 <div className="flex justify-around items-start">
                   {[
@@ -494,6 +398,7 @@ export function PlayerDetailDrawer({ player, gameweekId, onClose, onTransfer }: 
                       icon: <CornerUpLeft size={34} className="text-white" strokeWidth={2.5} />,
                       onClick: () => {
                         useFantasyStore.getState().setSubstitutingOutId(player.id)
+                        onSubOut?.(player.id)
                         onClose()
                       }
                     },
@@ -524,6 +429,7 @@ export function PlayerDetailDrawer({ player, gameweekId, onClose, onTransfer }: 
                   })}
                 </div>
               </div>
+              )}
             </motion.div>
           </motion.div>
       )}

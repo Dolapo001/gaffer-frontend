@@ -314,6 +314,7 @@ export default function MatchCenterPage() {
                            away={awayTeamData}
                            events={events}
                            isLive={['live', 'halftime'].includes(fixture.status)}
+                           fixtureId={matchId}
                         />
                      )
                   })()}

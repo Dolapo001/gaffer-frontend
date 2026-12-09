@@ -671,6 +671,28 @@ export interface PlayerHistoryEntry {
   bonusPoints?: number
   /** Points from match statistics (shots on target, key passes...) */
   statsPoints?: number
+  /** Whether match stats gave Fantasy points in this gameweek */
+  statsCounted?: boolean
+  /** The player's team's matches in this gameweek, with the player's recorded stats */
+  matches?: PlayerGameweekMatch[]
+}
+
+/** One recorded statistic and the Fantasy points it gave. `value` is text for passes: "18/20 (90%)". */
+export interface StatRow {
+  key: string
+  label: string
+  value: number | string
+  points: number
+}
+
+export interface PlayerGameweekMatch {
+  fixtureId: string
+  home: { _id: string; name: string; shortName?: string | null; logoUrl?: string | null } | null
+  away: { _id: string; name: string; shortName?: string | null; logoUrl?: string | null } | null
+  score?: { home: number; away: number } | null
+  kickoffAt?: string
+  status?: string
+  stats: StatRow[]
 }
 
 // GET /fantasy/:competitionId/players/:fantasyPlayerId/history
