@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useQuery } from '@tanstack/react-query'
@@ -25,6 +25,13 @@ export default function TournamentsPage() {
     }
     setShowCreate(true)
   }
+
+  // ?create=1 (the "Set up my first tournament" link in the organizer welcome email) opens the create form
+  useEffect(() => {
+    if (!firstOrg || new URLSearchParams(window.location.search).get('create') !== '1') return
+    setShowCreate(true)
+    router.replace('/admin/tournaments')
+  }, [firstOrg, router])
 
   const { data: competitions, isLoading } = useQuery({
     queryKey: ['competitions', firstOrg?._id],

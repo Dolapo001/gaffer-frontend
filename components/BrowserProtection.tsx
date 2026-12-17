@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { isStandalone } from '@/lib/pwa'
 import { inviteInProgress } from '@/lib/afterAuth'
+import { isHqPath } from '@/lib/hqPath'
 
 // The app's own top-level sections (same list as middleware.ts). Any other first segment is the
 // /[competition]/[team] player sign-up link, which players open from WhatsApp in an ordinary browser.
@@ -23,7 +24,7 @@ export function isAlwaysAllowed(pathname: string): boolean {
     pathname === '/' ||
     pathname.startsWith('/onboarding/') ||
     // Gaffer HQ is used in an ordinary browser tab
-    pathname.startsWith('/hq') ||
+    isHqPath(pathname) ||
     // Coach mode is used in an ordinary browser tab too, even when the app is installed
     pathname.startsWith('/coach') ||
     // Password links (forgot password, organisation invites) are opened from email in a browser

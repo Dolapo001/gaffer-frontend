@@ -34,7 +34,7 @@ interface AuthState {
   login: (email: string, password: string) => Promise<void>
   /** Sign in or sign up with the token the Google button returns */
   loginWithGoogle: (token: string) => Promise<void>
-  register: (email: string, password: string, role?: UserRole, isOrgActive?: boolean) => Promise<AuthUser>
+  register: (email: string, password: string, role?: UserRole, isOrgActive?: boolean, signupAs?: 'user' | 'organizer') => Promise<AuthUser>
   logout: () => Promise<void>
 }
 
@@ -186,11 +186,11 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
-      register: async (email, password, role, isOrgActive) => {
+      register: async (email, password, role, isOrgActive, signupAs) => {
         set({ isLoading: true, error: null })
         try {
           const apiRole = (role === 'personal' || role === 'organization') ? role : undefined
-          const res = await register(email, password, apiRole, isOrgActive)
+          const res = await register(email, password, apiRole, isOrgActive, signupAs)
           if (!res.user) {
             throw new Error('Registration succeeded but user payload was missing.')
           }

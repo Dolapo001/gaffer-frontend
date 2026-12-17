@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { HQ_BASE, HQ_HIDDEN, isHqPath } from '@/lib/hqPath'
 
 const ADMIN_ROUTES = ['/admin']
 const APP_ROUTES = ['/app']
 const AUTH_ROUTES = ['/auth']
-// /hq is Gaffer HQ: its pages check for the platform admin role themselves, and the API enforces it.
-const PUBLIC_ROUTES = ['/', '/onboarding', '/hq']
+// /unsubscribe and /feedback are opened from email links; the signed link authenticates them at the API.
+// Gaffer HQ is handled first in middleware(): its pages check for the platform admin role themselves, and the API
+// enforces it.
+const PUBLIC_ROUTES = ['/', '/onboarding', '/unsubscribe', '/feedback']
 // Invite onboarding pages must be reachable without a session — the token
 // itself authenticates the request at the API layer.
 const INVITE_ROUTES = ['/player/onboarding', '/organization/onboarding']
@@ -28,6 +31,8 @@ const RESERVED_TOP_SEGMENTS = [
   'coach',
   'join',
   'invite',
+  'unsubscribe',
+  'feedback',
 ]
 
 /**
@@ -40,6 +45,19 @@ const RESERVED_TOP_SEGMENTS = [
  */
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
+
+  // Gaffer HQ. When NEXT_PUBLIC_HQ_PATH moves it to a secret address (lib/hqPath), its pages are served there and
+  // the real /hq folder answers "page not found", so the login page cannot be found by guessing.
+  if (HQ_HIDDEN && (pathname === '/hq' || pathname.startsWith('/hq/'))) {
+    return NextResponse.rewrite(new URL('/__not-found', request.url), { status: 404 })
+  }
+  if (isHqPath(pathname)) {
+    const url = request.nextUrl.clone()
+    url.pathname = `/hq${pathname.slice(HQ_BASE.length)}`
+    const res = HQ_HIDDEN ? NextResponse.rewrite(url) : NextResponse.next()
+    res.headers.set('X-Robots-Tag', 'noindex, nofollow')
+    return res
+  }
 
   // Let public / onboarding routes through unconditionally
   const isPublic = PUBLIC_ROUTES.some(

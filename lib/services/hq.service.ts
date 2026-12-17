@@ -316,6 +316,53 @@ export interface HqFantasyInsights {
   transfersOut: HqInsightRow[]
 }
 
+export interface HqFeedback {
+  id: string
+  organizer: { id: string; name: string | null; email: string } | null
+  tournament: { id: string; name: string } | null
+  organisation: string | null
+  rating: number
+  useAgain: 'yes' | 'maybe' | 'no'
+  liked: string
+  improve: string
+  wishlist: string
+  canContact: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface HqFeedbackList {
+  feedback: HqFeedback[]
+  total: number
+  page: number
+  pageSize: number
+  summary: { count: number; averageRating: number | null; useAgain: { yes: number; maybe: number; no: number } }
+}
+
+export type EmailStatus = 'sent' | 'failed' | 'logged'
+
+export interface HqEmailTemplate {
+  name: string
+  label: string
+  audience: string
+  when: string
+  from: 'hello' | 'support'
+}
+
+export interface HqEmailLog {
+  emails: { id: string; kind: string; label: string; to: string; subject: string; from: 'default' | 'support'; status: EmailStatus; error: string | null; createdAt: string }[]
+  total: number
+  page: number
+  pageSize: number
+  last30: Record<EmailStatus, number>
+}
+
+export interface HqPastOrganizers {
+  pending: number
+  sent: number
+  organizers: { name: string | null; email: string; tournaments: string[] }[]
+}
+
 export const hqService = {
   me: () => api.get<{ admin: { userId: string; email: string } }>('/platform/me'),
   stats: () => api.get<HqStats>('/platform/stats'),
@@ -365,6 +412,11 @@ export const hqService = {
   giveChips: (input: { competitionId: string; chipType: ChipType; count?: number; email?: string }) =>
     api.post<{ players: number; count: number; chipType: ChipType }>('/platform/chips/give', input),
 
+  emailLog: (f: { kind?: string; status?: string; page?: number }) => api.get<HqEmailLog>(`/platform/emails${qs(f)}`),
+  emailTemplates: () => api.get<{ templates: HqEmailTemplate[] }>('/platform/emails/templates'),
+  emailPreview: (name: string) => api.get<{ name: string; subject: string; html: string }>(`/platform/emails/templates/${name}`),
+  pastOrganizers: () => api.get<HqPastOrganizers>('/platform/emails/past-organizers'),
+  listFeedback: (f: { rating?: number; page?: number }) => api.get<HqFeedbackList>(`/platform/feedback${qs(f)}`),
   listUsers: (f: { q?: string; status?: string; page?: number }) =>
     api.get<{ users: HqUser[]; total: number; page: number; pageSize: number }>(`/platform/users${qs(f)}`),
   getUser: (id: string) => api.get<HqUserDetail>(`/platform/users/${id}`),

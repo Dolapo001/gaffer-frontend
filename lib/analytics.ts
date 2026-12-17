@@ -3,6 +3,7 @@
  * and what they do is sent to our own server in small batches. Never throws: tracking must never break a page.
  */
 import { tokenStore } from '@/lib/api'
+import { isHqPath } from '@/lib/hqPath'
 
 export type TrackedAction =
   | 'cta_get_started'
@@ -79,7 +80,7 @@ function disabled(): boolean {
   if (typeof window === 'undefined') return true
   if (navigator.doNotTrack === '1') return true
   // HQ staff browsing HQ are not visitors
-  if (window.location.pathname.startsWith('/hq')) return true
+  if (isHqPath(window.location.pathname)) return true
   return false
 }
 

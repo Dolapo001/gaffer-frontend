@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuthStore } from '@/store/authStore'
+import { HQ_BASE } from '@/lib/hqPath'
 
 export default function HqLoginPage() {
   const router = useRouter()
@@ -24,7 +25,7 @@ export default function HqLoginPage() {
         setError('This account does not have HQ access.')
         return
       }
-      router.replace('/hq')
+      router.replace(HQ_BASE)
     } catch {
       setError('Email or password is not right.')
     } finally {

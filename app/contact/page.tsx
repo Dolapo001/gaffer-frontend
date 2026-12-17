@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { LegalPage } from '@/components/legal/LegalPage'
-import { SITE_NAME, SITE_URL, SUPPORT_EMAIL } from '@/lib/site'
+import { HELLO_EMAIL, SITE_NAME, SITE_URL, SUPPORT_EMAIL } from '@/lib/site'
 
 export const metadata: Metadata = {
   title: `Contact | ${SITE_NAME}`,
@@ -13,13 +13,14 @@ export default function ContactPage() {
   return (
     <LegalPage title="Contact us" intro={`Questions, a problem with a payment, a mistake in a match, or a request about your information? Tell us and we will get back to you.`}>
       <section>
-        <h2>Email</h2>
-        {SUPPORT_EMAIL ? (
-          <p><a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></p>
-        ) : (
-          <p>Our support address is being set up. For now, message us on the {SITE_NAME} account where you found this link and we will reply.</p>
-        )}
+        <h2>Support</h2>
+        <p>For help with your account, a payment, a match or your information, email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
         <p className="mt-2">Please include the email address you signed up with and, if it is about a match, the tournament and the teams.</p>
+      </section>
+
+      <section>
+        <h2>General enquiries</h2>
+        <p>For partnerships, press or anything else, email <a href={`mailto:${HELLO_EMAIL}`}>{HELLO_EMAIL}</a>.</p>
       </section>
 
       <section>

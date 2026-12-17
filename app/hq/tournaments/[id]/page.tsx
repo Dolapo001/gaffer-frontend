@@ -16,6 +16,7 @@ import { hqService } from '@/lib/services/hq.service'
 import { TournamentReport } from '@/components/hq/TournamentReport'
 import { DeleteMatchDialog } from '@/components/admin/DeleteMatchDialog'
 import { FantasyInsights } from '@/components/hq/FantasyInsights'
+import { HQ_BASE, hqHref } from '@/lib/hqPath'
 
 const input = 'rounded-xl bg-gaffer-bg border border-gaffer-border px-3 py-2 font-body text-white text-sm w-full'
 const toLocalInput = (iso?: string) => (iso ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '')
@@ -95,7 +96,7 @@ function FixtureRow({ f }: { f: Fixture }) {
       {!started && <DeciderToggles value={decider} onChange={setDecider} />}
       <div className="flex flex-wrap items-center gap-2">
         <ActionButton tone="good" label={save.isPending ? 'Saving…' : 'Save'} onClick={() => save.mutate()} disabled={save.isPending || f.status === 'completed'} />
-        <Link href={`/hq/match/${f._id}`} className="px-3 py-2 rounded-xl text-sm font-body font-semibold border border-gaffer-border hover:bg-gaffer-card">Open match console</Link>
+        <Link href={`${HQ_BASE}/match/${f._id}`} className="px-3 py-2 rounded-xl text-sm font-body font-semibold border border-gaffer-border hover:bg-gaffer-card">Open match console</Link>
         <ActionButton tone="bad" label="Delete" onClick={() => setDeleting(true)} />
         {deleting && <DeleteMatchDialog fixtureId={f._id} onClose={() => setDeleting(false)} />}
         <Notice ok={msg?.ok ?? true} text={msg?.text ?? null} />
@@ -242,7 +243,7 @@ function AddMatch({ id }: { id: string }) {
   )
 }
 
-/** Switch the end-of-tournament Fantasy recap on: every manager sees it once, as a pop-up, the next time they open the app. */
+/** Switch the end-of-tournament Fantasy recap on: every manager sees it once as a pop-up in the app, and is emailed it. */
 function RecapSwitch({ id }: { id: string }) {
   const qc = useQueryClient()
   const { data: comp } = useQuery({ queryKey: ['hq', 'comp', id], queryFn: () => getCompetition(id) })
@@ -250,7 +251,7 @@ function RecapSwitch({ id }: { id: string }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const toggle = useMutation({
     mutationFn: () => hqService.setRecap(id, !enabled),
-    onSuccess: (r) => { setMsg({ ok: true, text: r.enabled ? `On. ${r.managers} managers will see their recap when they next open the app.` : 'Off.' }); qc.invalidateQueries({ queryKey: ['hq', 'comp', id] }) },
+    onSuccess: (r) => { setMsg({ ok: true, text: r.enabled ? `On. ${r.managers} managers will see their recap when they next open the app, and get it by email over the next few minutes.` : 'Off.' }); qc.invalidateQueries({ queryKey: ['hq', 'comp', id] }) },
     onError: (e) => setMsg({ ok: false, text: errorText(e) }),
   })
   return (
@@ -258,12 +259,12 @@ function RecapSwitch({ id }: { id: string }) {
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h2 className="font-display font-bold text-xl">Fantasy recap</h2>
-          <p className="text-sm text-gaffer-muted font-body mt-1">When the tournament is over, show every Fantasy manager a recap of their tournament. It pops up once, the next time they open the app.</p>
+          <p className="text-sm text-gaffer-muted font-body mt-1">When the tournament is over, show every Fantasy manager a recap of their tournament. It pops up once, the next time they open the app, and each manager is emailed theirs (once, unless they unsubscribed).</p>
         </div>
         <Pill label={enabled ? 'On' : 'Off'} tone={enabled ? 'good' : 'neutral'} />
       </div>
       <div className="flex items-center gap-3">
-        <ActionButton tone={enabled ? 'bad' : 'good'} label={toggle.isPending ? 'Saving…' : enabled ? 'Turn off' : 'Show recap to managers'} onClick={() => { if (enabled || window.confirm('Show the Fantasy recap to every manager in this tournament?')) toggle.mutate() }} disabled={toggle.isPending} />
+        <ActionButton tone={enabled ? 'bad' : 'good'} label={toggle.isPending ? 'Saving…' : enabled ? 'Turn off' : 'Show recap to managers'} onClick={() => { if (enabled || window.confirm('Show the Fantasy recap to every manager in this tournament and email it to them?')) toggle.mutate() }} disabled={toggle.isPending} />
         <Notice ok={msg?.ok ?? true} text={msg?.text ?? null} />
       </div>
     </section>
@@ -293,7 +294,7 @@ export default function HqTournamentPage() {
   const [tab, setTab] = useState<TabKey>('overview')
   return (
     <div className="space-y-6 max-w-5xl">
-      <Link href="/hq/tournaments" className="text-sm font-body text-gaffer-muted hover:text-white">← All tournaments</Link>
+      <Link href={hqHref('/tournaments')} className="text-sm font-body text-gaffer-muted hover:text-white">← All tournaments</Link>
       <p className="text-sm font-body text-gaffer-muted">You are managing this tournament as Gaffer HQ. Changes show up for everyone straight away and are recorded in the audit log.</p>
 
       <div role="tablist" aria-label="Tournament" className="flex gap-1 overflow-x-auto border-b border-gaffer-border">

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { hqService } from '@/lib/services/hq.service'
+import { hqHref } from '@/lib/hqPath'
 
 function Stat({ label, value, hint }: { label: string; value: number | string; hint?: string }) {
   return (
@@ -54,7 +55,7 @@ export default function HqOverviewPage() {
 
       {organisations.pending > 0 && (
         <Link
-          href="/hq/organisations?tab=pending"
+          href={hqHref('/organisations?tab=pending')}
           className="block rounded-2xl border border-gaffer-orange/50 bg-gaffer-orange/10 p-4 font-body"
         >
           <b>{organisations.pending}</b> {organisations.pending === 1 ? 'organisation is' : 'organisations are'} waiting for your approval. Review them.
@@ -64,7 +65,7 @@ export default function HqOverviewPage() {
       <section aria-labelledby="visitors-h" className="space-y-3">
         <div className="flex items-baseline justify-between gap-3">
           <h2 id="visitors-h" className="font-display font-bold text-xl">Visitors</h2>
-          <Link href="/hq/traffic" className="text-sm font-body text-gaffer-orange">See traffic and what people do</Link>
+          <Link href={hqHref('/traffic')} className="text-sm font-body text-gaffer-orange">See traffic and what people do</Link>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           <Stat label="Visitors today" value={traffic?.today?.visitors ?? 0} hint={`${traffic?.today?.newVisitors ?? 0} new`} />

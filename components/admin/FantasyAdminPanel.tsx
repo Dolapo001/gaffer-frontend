@@ -25,6 +25,7 @@ import { DeleteGameweekDialog } from '@/components/admin/DeleteGameweekDialog'
 import { RemovedFantasyPlayersCard } from '@/components/admin/RemovedFantasyPlayersCard'
 import { PositionProblemsCard } from '@/components/admin/PositionProblemsCard'
 import { getErrorMessage } from '@/lib/api'
+import { HQ_BASE, isHqPath } from '@/lib/hqPath'
 
 interface Props {
   competitionId: string
@@ -33,7 +34,7 @@ interface Props {
 export function FantasyAdminPanel({ competitionId }: Props) {
   const router = useRouter()
   // Gaffer HQ opens this same panel; its links stay inside HQ
-  const inHq = usePathname().startsWith('/hq')
+  const inHq = isHqPath(usePathname())
   const qc = useQueryClient()
   const toast = useToastStore()
   const [deletingGameweekId, setDeletingGameweekId] = useState<string | null>(null)
@@ -206,7 +207,7 @@ export function FantasyAdminPanel({ competitionId }: Props) {
       </div>
 
       <Link
-        href={inHq ? `/hq/tournaments/${competitionId}/managers` : `/admin/tournaments/${competitionId}/managers`}
+        href={inHq ? `${HQ_BASE}/tournaments/${competitionId}/managers` : `/admin/tournaments/${competitionId}/managers`}
         className="flex items-center justify-between rounded-2xl bg-gaffer-card border border-gaffer-border p-4"
       >
         <div>
@@ -329,7 +330,7 @@ export function FantasyAdminPanel({ competitionId }: Props) {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.05 }}
-                onClick={() => router.push(inHq ? `/hq/fantasy/${competitionId}/pricing/${t.teamId}` : `/admin/fantasy/${competitionId}/pricing/${t.teamId}`)}
+                onClick={() => router.push(inHq ? `${HQ_BASE}/fantasy/${competitionId}/pricing/${t.teamId}` : `/admin/fantasy/${competitionId}/pricing/${t.teamId}`)}
                 className="w-full bg-gaffer-card border border-gaffer-border rounded-2xl p-4 flex items-center gap-4 group hover:border-gaffer-orange/30 transition-all"
                 >
                 <div className="w-12 h-12 rounded-xl bg-gaffer-surface flex items-center justify-center text-xl overflow-hidden shadow-inner">

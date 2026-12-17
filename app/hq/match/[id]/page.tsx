@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { AdminLiveMatchDetails } from '@/components/admin/AdminLiveMatchDetails'
+import { hqHref } from '@/lib/hqPath'
 
 /**
  * Gaffer HQ runs any match with the same console organisations use: lineups, Go Live, commentary and Full Time.
@@ -13,7 +14,7 @@ export default function HqMatchPage() {
   return (
     <div>
       <div className="px-4 pt-3">
-        <Link href="/hq/tournaments" className="text-sm font-body text-gaffer-muted hover:text-white">← Back to tournaments</Link>
+        <Link href={hqHref('/tournaments')} className="text-sm font-body text-gaffer-muted hover:text-white">← Back to tournaments</Link>
       </div>
       <AdminLiveMatchDetails id={id} />
     </div>

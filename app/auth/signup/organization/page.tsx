@@ -88,7 +88,7 @@ export default function OrganizationSignupPage() {
         if (!data.email || !data.password) {
            throw new Error("Email and password are required for registration");
         }
-        finalUser = await registerUser(data.email, data.password)
+        finalUser = await registerUser(data.email, data.password, undefined, undefined, 'organizer')
       }
 
       // 2. Create the organization and update user profile in one backend operation

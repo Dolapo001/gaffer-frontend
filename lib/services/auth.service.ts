@@ -76,8 +76,10 @@ export async function register(
   password: string,
   lastRole?: 'personal' | 'organization',
   isOrgActive?: boolean,
+  // 'organizer' tells the backend to send the organizer welcome email (when the organization is created) instead of the fan one
+  signupAs?: 'user' | 'organizer',
 ): Promise<AuthResponse> {
-  const raw = await api.post<unknown>('/auth/register', { email, password, lastRole, isOrgActive }, { public: true })
+  const raw = await api.post<unknown>('/auth/register', { email, password, lastRole, isOrgActive, signupAs }, { public: true })
   const normalized = normalizeAuthResponse(raw)
 
   if (normalized) {
@@ -143,6 +145,11 @@ export async function resetPassword(email: string): Promise<void> {
 // POST /auth/reset-password — consumes the one-time token from the email link
 export async function confirmPasswordReset(token: string, password: string): Promise<void> {
   await api.post<{ message: string }>('/auth/reset-password', { token, password }, { public: true })
+}
+
+// POST /emails/unsubscribe — the link in feedback emails carries the user id and a signature
+export async function unsubscribeFromEmails(u: string, t: string): Promise<void> {
+  await api.post<{ message: string }>('/emails/unsubscribe', { u, t }, { public: true })
 }
 
 // POST /auth/logout

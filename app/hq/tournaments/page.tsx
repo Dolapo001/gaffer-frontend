@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { hqService, type HqTournament } from '@/lib/services/hq.service'
 import { ActionButton, Pager, Pill, ReasonDialog, TypeNameDialog, errorText } from '@/components/hq/ui'
+import { HQ_BASE } from '@/lib/hqPath'
 
 export default function HqTournamentsPage() {
   const qc = useQueryClient()
@@ -61,7 +62,7 @@ export default function HqTournamentsPage() {
                   <div className="flex gap-2"><Pill label={t.status} tone="neutral" />{t.hidden && <Pill label="Hidden" tone="bad" />}</div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Link href={`/hq/tournaments/${t.id}`} className="px-3 py-2 rounded-xl text-sm font-body font-semibold bg-gaffer-orange text-black">Manage</Link>
+                  <Link href={`${HQ_BASE}/tournaments/${t.id}`} className="px-3 py-2 rounded-xl text-sm font-body font-semibold bg-gaffer-orange text-black">Manage</Link>
                   {t.hidden ? <ActionButton tone="good" label="Show again" onClick={() => act.mutate(() => hqService.unhideTournament(t.id))} disabled={act.isPending} /> : <ActionButton label="Hide…" onClick={() => { setError(null); setHiding(t) }} />}
                   <ActionButton tone="bad" label="Delete…" onClick={() => { setError(null); setDeleting(t) }} />
                 </div>

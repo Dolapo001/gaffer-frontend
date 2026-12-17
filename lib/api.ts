@@ -4,6 +4,7 @@
  * JWT Bearer token authentication + HttpOnly refresh cookie rotation
  * Standard error envelope: { error: { code, message, details, requestId } }
  */
+import { hqHref, isHqPath } from '@/lib/hqPath'
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/$/, '')
 
@@ -346,7 +347,7 @@ function forceEjectAndRedirect(message: string): never {
     })
 
     // Gaffer HQ has its own login page; the rest of the app uses /auth/login.
-    const loginPath = window.location.pathname.startsWith('/hq') ? '/hq/login' : '/auth/login'
+    const loginPath = isHqPath(window.location.pathname) ? hqHref('/login') : '/auth/login'
     if (window.location.pathname !== loginPath) {
       window.location.href = loginPath
     }

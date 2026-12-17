@@ -42,7 +42,7 @@ export default function HqWelcomePage() {
     >
       <h1 className="font-display font-extrabold text-3xl">Welcome message</h1>
       <p className="text-sm font-body text-gaffer-muted">
-        The first news every new player sees. Saving rewrites it for everyone who already has it too.
+        The first news every new player sees, and the welcome email they get when they sign up. Saving rewrites the post for everyone who already has it too (emails already sent stay as they were).
       </p>
       <label className="block text-sm font-body text-gaffer-muted">Headline
         <input required value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} className={field} />

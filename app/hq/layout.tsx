@@ -4,20 +4,23 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 import { useAuthStore } from '@/store/authStore'
+import { HQ_BASE, hqHref } from '@/lib/hqPath'
 
 const NAV = [
-  { href: '/hq', label: 'Overview' },
-  { href: '/hq/traffic', label: 'Traffic' },
-  { href: '/hq/organisations', label: 'Organisations' },
-  { href: '/hq/users', label: 'Users' },
-  { href: '/hq/players', label: 'Players' },
-  { href: '/hq/tournaments', label: 'Tournaments' },
-  { href: '/hq/payments', label: 'Payments' },
-  { href: '/hq/content', label: 'Moderation' },
-  { href: '/hq/news', label: 'News' },
-  { href: '/hq/chips', label: 'Chips' },
-  { href: '/hq/welcome', label: 'Welcome message' },
-  { href: '/hq/audit', label: 'Audit log' },
+  { href: HQ_BASE, label: 'Overview' },
+  { href: hqHref('/traffic'), label: 'Traffic' },
+  { href: hqHref('/organisations'), label: 'Organisations' },
+  { href: hqHref('/users'), label: 'Users' },
+  { href: hqHref('/players'), label: 'Players' },
+  { href: hqHref('/tournaments'), label: 'Tournaments' },
+  { href: hqHref('/payments'), label: 'Payments' },
+  { href: hqHref('/content'), label: 'Moderation' },
+  { href: hqHref('/news'), label: 'News' },
+  { href: hqHref('/chips'), label: 'Chips' },
+  { href: hqHref('/emails'), label: 'Emails' },
+  { href: hqHref('/feedback'), label: 'Feedback' },
+  { href: hqHref('/welcome'), label: 'Welcome message' },
+  { href: hqHref('/audit'), label: 'Audit log' },
 ]
 
 /**
@@ -28,11 +31,11 @@ export default function HqLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
   const { user, isLoading, isAuthenticated, logout } = useAuthStore()
-  const isLogin = pathname === '/hq/login'
+  const isLogin = pathname === hqHref('/login')
   const isHq = isAuthenticated && user?.platformRole === 'platform_admin'
 
   useEffect(() => {
-    if (!isLogin && !isLoading && !isHq) router.replace('/hq/login')
+    if (!isLogin && !isLoading && !isHq) router.replace(hqHref('/login'))
   }, [isLogin, isLoading, isHq, router])
 
   if (isLogin) return <>{children}</>
@@ -47,7 +50,7 @@ export default function HqLayout({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     await logout()
-    router.replace('/hq/login')
+    router.replace(hqHref('/login'))
   }
 
   return (
@@ -64,7 +67,7 @@ export default function HqLayout({ children }: { children: React.ReactNode }) {
         </div>
         <nav className="flex md:flex-col gap-1 px-2 pb-3 md:pb-0 overflow-x-auto" aria-label="HQ">
           {NAV.map((item) => {
-            const active = item.href === '/hq' ? pathname === '/hq' : pathname.startsWith(item.href)
+            const active = item.href === HQ_BASE ? pathname === HQ_BASE : pathname.startsWith(item.href)
             return (
               <Link
                 key={item.href}
