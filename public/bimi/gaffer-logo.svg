@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg version="1.2" baseProfile="tiny-ps" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>The Gaffer</title>
+  <rect width="512" height="512" fill="#1A1F2E"/>
+  <path transform="translate(153.65 57.12) scale(5.1)" fill="#FF6B00" d="M0 56.1403V21.8556L8.01236 13.4667H32.2584L40.1315 21.7097V29.5149H30.656V25.357L27.3814 21.9285H13.0288L9.47549 25.6488V52.3471L13.0288 56.0673H27.5207L30.9347 52.493V44.5418H20.4838V36.0801H40.1315V56.1403L32.1191 64.5291H8.01236L0 56.1403Z"/>
+</svg>
