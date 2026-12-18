@@ -100,7 +100,7 @@ export function GameweekSummaryCard({ gameweek, fantasyTeam }: GameweekSummaryCa
               </span>
             </div>
             <p className="text-white font-body font-bold text-[10px] leading-snug">
-              {formatDeadline(gameweek.deadline)}
+              {formatDeadline(gameweek.lockAt ?? gameweek.deadline)}
             </p>
           </div>
         </div>

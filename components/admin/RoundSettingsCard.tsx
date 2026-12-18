@@ -11,13 +11,13 @@ const field = 'w-full h-10 bg-[#181928] border border-white/10 rounded-xl px-3 t
 function RoundRow({ competitionId, gw }: { competitionId: string; gw: FantasyGameweek }) {
   const qc = useQueryClient()
   const toast = useToastStore()
-  const eff: GameweekRules = gw.effectiveRules ?? { freeTransfers: 1, unlimitedTransfers: false, maxPerClub: 3, transferHit: 4, deadlineLeadMinutes: 0 }
+  const eff: GameweekRules = gw.effectiveRules ?? { freeTransfers: 1, unlimitedTransfers: false, maxPerClub: 3, transferHit: 4, lockMinutes: 60 }
   const [open, setOpen] = useState(false)
   const [free, setFree] = useState(String(eff.freeTransfers))
   const [unlimited, setUnlimited] = useState(eff.unlimitedTransfers)
   const [perClub, setPerClub] = useState(String(eff.maxPerClub))
   const [hit, setHit] = useState(String(eff.transferHit))
-  const [lead, setLead] = useState(String(eff.deadlineLeadMinutes))
+  const [lead, setLead] = useState(String(eff.lockMinutes))
   const finished = gw.completionStatus === 'completed'
   const custom = !!gw.rules && Object.keys(gw.rules).length > 0
 
@@ -34,7 +34,8 @@ function RoundRow({ competitionId, gw }: { competitionId: string; gw: FantasyGam
         ...(unlimited ? {} : { freeTransfers: Number(free) }),
         maxPerClub: Number(perClub),
         transferHit: Number(hit),
-        deadlineLeadMinutes: Number(lead),
+        // Sent only when changed, so an untouched round keeps following the tournament's lock time
+        ...(Number(lead) === eff.lockMinutes ? {} : { lockMinutes: Number(lead) }),
       }),
     onSuccess: done(`${gw.name} saved`),
     onError: (err) => toast.addToast(getErrorMessage(err), 'error'),

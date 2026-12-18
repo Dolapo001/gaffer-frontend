@@ -20,6 +20,7 @@ import { useToastStore } from '@/store/toastStore'
 import { SquadRulesCard } from '@/components/admin/SquadRulesCard'
 import Link from 'next/link'
 import { ScoringCard } from '@/components/admin/ScoringCard'
+import { LockTimeCard } from '@/components/admin/LockTimeCard'
 import { RoundSettingsCard } from '@/components/admin/RoundSettingsCard'
 import { DeleteGameweekDialog } from '@/components/admin/DeleteGameweekDialog'
 import { RemovedFantasyPlayersCard } from '@/components/admin/RemovedFantasyPlayersCard'
@@ -217,6 +218,7 @@ export function FantasyAdminPanel({ competitionId }: Props) {
         <span className="text-gaffer-orange text-xs font-black uppercase tracking-widest">See all</span>
       </Link>
       <SquadRulesCard key={JSON.stringify(season.resolvedRules) + season.squadBudget} competitionId={competitionId} season={season} />
+      <LockTimeCard key={season.resolvedLockMinutes} competitionId={competitionId} season={season} />
       <ScoringCard key={JSON.stringify(season.resolvedScoring)} competitionId={competitionId} season={season} />
       <RoundSettingsCard competitionId={competitionId} gameweeks={gameweeks ?? []} />
 
