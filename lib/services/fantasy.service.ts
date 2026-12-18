@@ -15,6 +15,11 @@ export interface FantasySeason {
   createdAt: string
   /** Squad size, bench, starters, formation limits and club limit for the size of the game. Missing on old servers. */
   resolvedRules?: SquadRules
+  /** The organiser's own lock setting; null or missing means the default for the size of the game */
+  lockMinutes?: number | null
+  /** What applies: minutes before the first kick-off that squads lock. Missing on old servers. */
+  resolvedLockMinutes?: number
+  defaultLockMinutes?: number
   /** The points for this tournament's size of game, with the organiser's changes. Missing on old servers. */
   resolvedScoring?: ScoringRules
   /** The organiser's changes to the points; null while the standard points are in use */
@@ -37,7 +42,7 @@ export interface FantasyGameweek {
   name: string
   deadline: string
   /** When squad changes for this gameweek close, worked out by the server from the first match's kickoff and the
-   *  organiser's lead time. Every countdown shows this. */
+   *  lock setting. Every countdown shows this. Null when every match in the round is postponed. */
   lockAt?: string | null
   lockStatus: 'open' | 'locked'
   // Scoring lifecycle — 'completed' is the reliable signal that a gameweek's
@@ -59,7 +64,7 @@ export interface GameweekRules {
   /** Points lost for each transfer beyond the free ones */
   transferHit: number
   /** Squads lock this many minutes before the round's first kick-off */
-  deadlineLeadMinutes: number
+  lockMinutes: number
 }
 
 export interface StageRules {
@@ -286,6 +291,13 @@ export async function updateFantasySeasonRules(
   changes: { squadSize?: number; benchSize?: number; maxPerClub?: number; squadBudget?: number },
 ): Promise<FantasySeason> {
   const res = await api.patch<{ data: FantasySeason }>(`/fantasy/${competitionId}/season/rules`, changes)
+  return res.data
+}
+
+// PATCH /fantasy/:competitionId/season/lock (organiser): minutes before kick-off that squads lock in every round.
+// null goes back to the default for the size of the game.
+export async function updateFantasyLockMinutes(competitionId: string, lockMinutes: number | null): Promise<FantasySeason> {
+  const res = await api.patch<{ data: FantasySeason }>(`/fantasy/${competitionId}/season/lock`, { lockMinutes })
   return res.data
 }
 

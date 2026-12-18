@@ -138,7 +138,7 @@ export const CreateTeamScreen: React.FC<CreateTeamScreenProps> = ({ onComplete }
       <div className="w-full bg-[#1b1c28] py-2 relative z-10 flex justify-center items-center">
         <span className="text-white/40 text-[9px] font-bold uppercase tracking-[0.2em]">
           {currentGameweek
-            ? `GW${currentGameweek.gameweekNumber} Deadline: ${format(new Date(currentGameweek.deadline), 'EEE d MMM, HH:mm')}`
+            ? `GW${currentGameweek.gameweekNumber} Deadline: ${format(new Date(currentGameweek.lockAt ?? currentGameweek.deadline), 'EEE d MMM, HH:mm')}`
             : 'Deadline: TBA'}
         </span>
       </div>
